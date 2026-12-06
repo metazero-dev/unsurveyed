@@ -77,28 +77,33 @@ export function createHud(container: HTMLElement): Hud {
     const style = document.createElement("style");
     style.id = "hc-hud-responsive";
     style.textContent = `
-      @media (max-width: 820px), (pointer: coarse) {
+      @media (max-width: 960px), (pointer: coarse) {
         #hud-vitals {
           top: max(8px, env(safe-area-inset-top)) !important;
           bottom: auto !important;
           left: max(10px, env(safe-area-inset-left)) !important;
-          width: 162px !important;
-          gap: 4px !important;
+          width: 148px !important;
+          gap: 3px !important;
         }
         #hud-vitals .class-line { font-size: 11px !important; gap: 5px !important; }
+        #hud-vitals .hp-wrap > div:first-child,
+        #hud-vitals .mp-wrap > div:first-child,
+        #hud-vitals .xp-wrap { display: none !important; }
+        #hud-vitals .hp-wrap > div:last-child { height: 10px !important; }
+        #hud-vitals .mp-wrap > div:last-child { height: 7px !important; }
         #hud-target {
           top: max(8px, env(safe-area-inset-top)) !important;
           left: 50% !important;
           transform: translateX(-50%) !important;
-          min-width: 158px !important;
-          max-width: 44vw !important;
-          padding: 5px 8px !important;
+          min-width: 144px !important;
+          max-width: 42vw !important;
+          padding: 4px 8px !important;
           gap: 6px !important;
         }
-        #hud-target .target-icon { width: 32px !important; height: 32px !important; }
+        #hud-target .target-icon { width: 30px !important; height: 30px !important; }
         #hud-target .target-hint { display: none !important; }
         #hud-banner {
-          top: 56px !important;
+          top: 50px !important;
           padding: 6px 14px !important;
           font-size: 12px !important;
           letter-spacing: 0.14em !important;
@@ -106,6 +111,9 @@ export function createHud(container: HTMLElement): Hud {
           overflow: hidden !important;
           text-overflow: ellipsis !important;
         }
+      }
+      @media (max-width: 480px) {
+        #hud-vitals .class-name { display: none !important; }
       }
     `;
     document.head.appendChild(style);

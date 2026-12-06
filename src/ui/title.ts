@@ -62,7 +62,7 @@ function ensureStyle(): void {
     .hc-stat { text-align:center; }
     .hc-stat-num { font-size:26px; font-weight:700; color:#f0d9a8; }
     .hc-stat-label { font-size:9px; letter-spacing:0.16em; text-transform:uppercase; color:#8a7e6c; margin-top:3px; }
-    @media (max-width: 820px) {
+    @media (max-width: 960px) {
       .hc-title-inner { padding:8px 8px; }
       .hc-title { font-size:clamp(22px,6.5vw,38px); letter-spacing:0.16em; }
       .hc-chapter { font-size:11px; letter-spacing:0.22em; margin-bottom:10px; }

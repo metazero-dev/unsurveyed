@@ -50,9 +50,9 @@ export function createMinimap(container: HTMLElement, plan: DungeonPlan): Minima
     const style = document.createElement("style");
     style.id = "hc-minimap-responsive";
     style.textContent = `
-      @media (max-width: 820px), (pointer: coarse) {
+      @media (max-width: 960px), (pointer: coarse) {
         #hud-minimap {
-          transform: scale(0.54);
+          transform: scale(0.48);
           transform-origin: top right;
           top: max(8px, env(safe-area-inset-top)) !important;
           right: max(8px, env(safe-area-inset-right)) !important;

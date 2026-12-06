@@ -430,7 +430,7 @@ async function boot(): Promise<void> {
     const style = document.createElement("style");
     style.id = "hc-main-hud-responsive";
     style.textContent = `
-      @media (max-width: 820px), (pointer: coarse) {
+      @media (max-width: 960px), (pointer: coarse) {
         #hud-prompt {
           bottom: calc(max(10px, env(safe-area-inset-bottom)) + 154px) !important;
           max-width: 84vw !important;
@@ -439,12 +439,17 @@ async function boot(): Promise<void> {
           text-align: center !important;
         }
         #hud-buff-pills {
-          bottom: calc(max(10px, env(safe-area-inset-bottom)) + 154px) !important;
+          bottom: calc(max(10px, env(safe-area-inset-bottom)) + 168px) !important;
           right: max(10px, env(safe-area-inset-right)) !important;
         }
         #hud-recall-bar {
-          bottom: calc(max(10px, env(safe-area-inset-bottom)) + 190px) !important;
+          bottom: calc(max(10px, env(safe-area-inset-bottom)) + 174px) !important;
           width: min(240px, 72vw) !important;
+        }
+      }
+      @media (pointer: coarse) {
+        #hud-prompt {
+          display: none !important;
         }
       }
     `;
@@ -457,9 +462,6 @@ async function boot(): Promise<void> {
     },
     onJump: () => {
       if (mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen() && player?.jump()) sfx.play("dodge");
-    },
-    onCycleTarget: () => {
-      if (mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen()) cycleTabTarget();
     },
     onToggleInventory: () => {
       if (mode !== "playing" || npcModal.isOpen()) return;
@@ -477,6 +479,11 @@ async function boot(): Promise<void> {
       if (mode !== "playing" || npcModal.isOpen() || !currentClass || !combat || !activeSkills) return;
       skillbook.update(currentClass, combat.level, activeSkills);
       skillbook.toggle();
+      sfx.play("ui");
+    },
+    onToggleQuests: () => {
+      if (mode !== "playing" || npcModal.isOpen()) return;
+      document.getElementById("hud-quests")?.classList.toggle("hc-mobile-open");
       sfx.play("ui");
     },
     onRecall: () => {
@@ -2793,6 +2800,7 @@ async function boot(): Promise<void> {
     if (performance.now() - lastTouchMs < 900) return;
     if (orbitingCamera || lmbDown || rmbDown) syncMouseButtons(e.buttons);
   });
+  let touchTapCandidate: { id: number; x: number; y: number; t: number } | null = null;
   renderer.domElement.addEventListener("pointerdown", (e) => {
     bgm.unlock();
     if (e.pointerType === "touch") {
@@ -2800,6 +2808,11 @@ async function boot(): Promise<void> {
       e.preventDefault();
       if (mode !== "playing" || npcModal.isOpen()) return;
       touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchPointers.size === 1) {
+        touchTapCandidate = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+      } else {
+        touchTapCandidate = null;
+      }
       if (touchPointers.size === 2) lastPinchDist = getTouchPairDist();
       try {
         renderer.domElement.setPointerCapture(e.pointerId);
@@ -2824,6 +2837,13 @@ async function boot(): Promise<void> {
     if (e.pointerType === "touch") {
       const prev = touchPointers.get(e.pointerId);
       if (!prev) return;
+      if (
+        touchTapCandidate &&
+        touchTapCandidate.id === e.pointerId &&
+        Math.hypot(e.clientX - touchTapCandidate.x, e.clientY - touchTapCandidate.y) > 12
+      ) {
+        touchTapCandidate = null;
+      }
       const dx = e.clientX - prev.x;
       const dy = e.clientY - prev.y;
       prev.x = e.clientX;
@@ -2847,10 +2867,30 @@ async function boot(): Promise<void> {
     lastTouchMs = performance.now();
     touchPointers.delete(e.pointerId);
     if (touchPointers.size < 2) lastPinchDist = 0;
+    if (touchTapCandidate?.id === e.pointerId) touchTapCandidate = null;
   };
   renderer.domElement.addEventListener("pointerup", (e) => {
     if (e.pointerType === "touch") {
+      const tap = touchTapCandidate;
+      const wasTap =
+        !!tap &&
+        tap.id === e.pointerId &&
+        touchPointers.size <= 1 &&
+        Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 12 &&
+        performance.now() - tap.t < 350;
       endTouchPointer(e);
+      if (wasTap && mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen() && floorState) {
+        cursorAim.setPointer(e.clientX, e.clientY, window.innerWidth, window.innerHeight);
+        cursorAim.update(followCamera.camera, _aimTargets, performance.now() * 0.001, null);
+        const picked = cursorAim.hoveredTarget;
+        if (picked && picked.alive) {
+          lockedTargetId = picked.id;
+          sfx.play("ui");
+        } else if (lockedTargetId) {
+          lockedTargetId = null;
+        }
+        cursorAim.clearPointer();
+      }
       return;
     }
     syncMouseButtons(e.buttons);
@@ -2877,11 +2917,15 @@ async function boot(): Promise<void> {
     { passive: false }
   );
 
-  window.addEventListener("resize", () => {
-    followCamera.camera.aspect = window.innerWidth / window.innerHeight;
-    followCamera.camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-  });
+  const handleViewportResize = () => {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    followCamera.setAspect(w / h);
+    renderer.setSize(w, h);
+  };
+  window.addEventListener("resize", handleViewportResize);
+  window.addEventListener("orientationchange", () => setTimeout(handleViewportResize, 80));
+  window.visualViewport?.addEventListener("resize", handleViewportResize);
 
   // ---- Debug harness ----
   let frameCount = 0;
@@ -3471,7 +3515,7 @@ async function boot(): Promise<void> {
       if (panels.openPanels().length > 0) {
         panels.update(panelData());
       }
-      touchControls.setInteractHighlighted(promptEl.style.display !== "none");
+      touchControls.setInteractPrompt(promptEl.style.display !== "none" ? promptEl.textContent : null);
     } else {
       touchControls.setVisible(false);
     }

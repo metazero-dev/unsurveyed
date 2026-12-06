@@ -56,7 +56,7 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
     const style = document.createElement("style");
     style.id = "hc-panels-responsive";
     style.textContent = `
-      @media (max-width: 820px), (pointer: coarse) {
+      @media (max-width: 960px), (pointer: coarse) {
         #panel-character, #panel-inventory {
           left: 50% !important;
           right: auto !important;

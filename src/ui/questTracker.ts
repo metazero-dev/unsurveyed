@@ -12,16 +12,15 @@ export function createQuestTracker(parent: HTMLElement): QuestTracker {
     const style = document.createElement("style");
     style.id = "hc-quests-responsive";
     style.textContent = `
-      @media (max-width: 820px), (pointer: coarse) {
+      @media (max-width: 960px), (pointer: coarse) {
         #hud-quests {
-          top: calc(max(8px, env(safe-area-inset-top)) + 114px) !important;
+          top: calc(max(8px, env(safe-area-inset-top)) + 102px) !important;
           right: max(8px, env(safe-area-inset-right)) !important;
-          width: 152px !important;
-          padding: 5px 7px !important;
+          width: min(210px, 60vw) !important;
+          padding: 6px 8px !important;
+          z-index: 62 !important;
         }
-      }
-      @media (max-height: 460px) {
-        #hud-quests {
+        #hud-quests:not(.hc-mobile-open) {
           display: none !important;
         }
       }

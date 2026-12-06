@@ -57,24 +57,28 @@ export function createSkillsHud(container: HTMLElement, onActivate?: (id: string
     const style = document.createElement("style");
     style.id = "hc-skills-responsive";
     style.textContent = `
-      @media (max-width: 820px), (pointer: coarse) {
+      @media (max-width: 960px), (pointer: coarse) {
         #hud-skills {
           right: max(10px, env(safe-area-inset-right)) !important;
           bottom: max(10px, env(safe-area-inset-bottom)) !important;
         }
         #hud-skills > div {
           display: grid !important;
-          grid-template-columns: repeat(4, 44px) !important;
-          gap: 6px !important;
+          grid-template-columns: repeat(4, 40px) !important;
+          gap: 5px !important;
           justify-items: end !important;
         }
         #hud-skills .skill-slot {
-          width: 44px !important;
-          height: 44px !important;
+          width: 40px !important;
+          height: 40px !important;
+        }
+        #hud-skills .skill-slot[data-slot-id="melee"] {
+          border-color: #d4af64 !important;
+          box-shadow: 0 0 8px rgba(212, 175, 100, 0.35) !important;
         }
         #hud-skills .skill-slot img {
-          width: 30px !important;
-          height: 30px !important;
+          width: 26px !important;
+          height: 26px !important;
         }
       }
     `;

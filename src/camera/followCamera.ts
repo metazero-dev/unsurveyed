@@ -9,6 +9,7 @@ export class FollowCamera {
   private yaw = 0; // 0 => camera sits south of target, looking north
   private pitch = 0.46; // ~26 deg above horizon for crisp RPG readability
   private distance = 7.4;
+  private portraitDistBonus = 0;
   private currentDist = 7.4;
 
   // Hoisted scratch objects - zero per-frame allocations.
@@ -31,6 +32,21 @@ export class FollowCamera {
     this.camera = new THREE.PerspectiveCamera(54, aspect, 0.12, 120);
     this.camera.position.set(0, 5, 12);
     this.camera.lookAt(0, 1, 0);
+    this.setAspect(aspect);
+  }
+
+  /** Updates camera aspect, widening FOV and distance slightly in portrait viewports. */
+  setAspect(aspect: number): void {
+    const safeAspect = Math.max(0.3, aspect);
+    this.camera.aspect = safeAspect;
+    if (safeAspect < 1) {
+      this.camera.fov = Math.min(76, 54 / Math.pow(Math.max(0.4, safeAspect), 0.42));
+      this.portraitDistBonus = 1.8 * Math.min(1, (1 - safeAspect) / 0.55);
+    } else {
+      this.camera.fov = 54;
+      this.portraitDistBonus = 0;
+    }
+    this.camera.updateProjectionMatrix();
   }
 
   get yawRad(): number {
@@ -73,7 +89,7 @@ export class FollowCamera {
       Math.cos(this.yaw) * cp
     ).normalize();
 
-    const safeDist = this.castOcclusionDistance(this.distance);
+    const safeDist = this.castOcclusionDistance(this.distance + this.portraitDistBonus);
     // Asymmetric spring: pull in immediately on wall hit, ease back out smoothly.
     const rate = safeDist < this.currentDist ? 18 : 6;
     this.currentDist += (safeDist - this.currentDist) * (1 - Math.exp(-dt * rate));
@@ -116,7 +132,7 @@ export class FollowCamera {
       Math.sin(this.pitch),
       Math.cos(this.yaw) * cp
     ).normalize();
-    this.currentDist = this.castOcclusionDistance(this.distance);
+    this.currentDist = this.castOcclusionDistance(this.distance + this.portraitDistBonus);
     this.desired.copy(this.target).addScaledVector(this.dir, this.currentDist);
     this.camera.position.copy(this.desired);
     this.lookAt.copy(this.target);
