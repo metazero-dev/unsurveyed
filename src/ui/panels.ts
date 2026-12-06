@@ -52,6 +52,26 @@ function rarityColor(rarity: string): string {
 }
 
 export function createPanels(container: HTMLElement, actions: PanelActions): Panels {
+  if (!document.getElementById("hc-panels-responsive")) {
+    const style = document.createElement("style");
+    style.id = "hc-panels-responsive";
+    style.textContent = `
+      @media (max-width: 820px), (pointer: coarse) {
+        #panel-character, #panel-inventory {
+          left: 50% !important;
+          right: auto !important;
+          top: 50% !important;
+          transform: translate(-50%, -50%) !important;
+          width: min(320px, 92vw) !important;
+          max-height: 80dvh !important;
+          overflow-y: auto !important;
+          box-sizing: border-box !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
   const root = document.createElement("div");
   root.style.cssText =
     "position:fixed;inset:0;pointer-events:none;font-family:system-ui,-apple-system,sans-serif;color:#f4efe6;z-index:70;";
@@ -64,12 +84,16 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
 
   // Character panel
   const character = document.createElement("div");
+  character.id = "panel-character";
   character.style.cssText =
     "position:absolute;top:50%;left:24px;transform:translateY(-50%);width:300px;pointer-events:auto;display:none;background:rgba(18,14,26,0.92);border:1px solid #4a3b26;border-radius:10px;box-shadow:0 8px 32px rgba(0,0,0,0.6);padding:16px;";
   character.innerHTML = `
-    <div style="display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid #3d3348;padding-bottom:8px;margin-bottom:10px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #3d3348;padding-bottom:8px;margin-bottom:10px;gap:8px;">
       <div class="char-title" style="font-size:18px;letter-spacing:0.12em;text-transform:uppercase;color:#f0d9a8;"></div>
-      <div class="char-level" style="font-size:12px;color:#d8cfc0;"></div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div class="char-level" style="font-size:12px;color:#d8cfc0;"></div>
+        <button type="button" data-close-char style="background:transparent;border:1px solid #6b5634;color:#f0d9a8;border-radius:5px;padding:2px 7px;cursor:pointer;font-size:11px;">✕</button>
+      </div>
     </div>
     <div class="xp-wrap" style="margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;font-size:10px;color:#b8ad9d;margin-bottom:3px;"><span>XP</span><span class="xp-text"></span></div>
@@ -84,10 +108,14 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
 
   // Inventory panel
   const inventory = document.createElement("div");
+  inventory.id = "panel-inventory";
   inventory.style.cssText =
     "position:absolute;top:50%;right:24px;transform:translateY(-50%);width:320px;pointer-events:auto;display:none;background:rgba(18,14,26,0.92);border:1px solid #4a3b26;border-radius:10px;box-shadow:0 8px 32px rgba(0,0,0,0.6);padding:16px;max-height:82vh;overflow-y:auto;";
   inventory.innerHTML = `
-    <div style="border-bottom:1px solid #3d3348;padding-bottom:8px;margin-bottom:10px;font-size:18px;letter-spacing:0.12em;text-transform:uppercase;color:#f0d9a8;">Inventory</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #3d3348;padding-bottom:8px;margin-bottom:10px;">
+      <span style="font-size:18px;letter-spacing:0.12em;text-transform:uppercase;color:#f0d9a8;">Inventory</span>
+      <button type="button" data-close-inv style="background:transparent;border:1px solid #6b5634;color:#f0d9a8;border-radius:5px;padding:2px 7px;cursor:pointer;font-size:11px;">✕</button>
+    </div>
     <div class="inv-gold" style="display:flex;align-items:center;gap:6px;font-size:14px;color:#ffd24a;margin-bottom:8px;"></div>
     <div class="inv-potions" style="display:flex;gap:10px;margin-bottom:10px;font-size:12px;"></div>
     <div style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:#b8ad9d;margin-bottom:6px;">Equipped</div>
@@ -247,12 +275,29 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
     if (xpText && d.xp !== lastData.xp) refresh(d);
   }
 
+  const setPanelDisplay = () => {
+    character.style.display = open.character ? "block" : "none";
+    inventory.style.display = open.inventory ? "block" : "none";
+    if (!open.character && !open.inventory) hideTooltip();
+  };
+
+  character.querySelector("[data-close-char]")?.addEventListener("click", () => {
+    open.character = false;
+    setPanelDisplay();
+  });
+  inventory.querySelector("[data-close-inv]")?.addEventListener("click", () => {
+    open.inventory = false;
+    setPanelDisplay();
+  });
+
   return {
     toggle(name) {
       open[name] = !open[name];
-      character.style.display = open.character ? "block" : "none";
-      inventory.style.display = open.inventory ? "block" : "none";
-      if (!open.character && !open.inventory) hideTooltip();
+      if (open[name] && window.innerWidth <= 820) {
+        const other = name === "character" ? "inventory" : "character";
+        open[other] = false;
+      }
+      setPanelDisplay();
     },
     isOpen(name) {
       return open[name];

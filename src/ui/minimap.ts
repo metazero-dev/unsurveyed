@@ -46,10 +46,27 @@ function roomColors(type: RoomType): { fill: string; stroke: string; shortLabel?
 }
 
 export function createMinimap(container: HTMLElement, plan: DungeonPlan): Minimap {
+  if (!document.getElementById("hc-minimap-responsive")) {
+    const style = document.createElement("style");
+    style.id = "hc-minimap-responsive";
+    style.textContent = `
+      @media (max-width: 820px), (pointer: coarse) {
+        #hud-minimap {
+          transform: scale(0.54);
+          transform-origin: top right;
+          top: max(8px, env(safe-area-inset-top)) !important;
+          right: max(8px, env(safe-area-inset-right)) !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
   // ---- Local Top-Right Minimap ----
   const wrap = document.createElement("div");
+  wrap.id = "hud-minimap";
   wrap.style.cssText =
-    `position:fixed;top:14px;right:14px;width:${MINI_SIZE}px;height:${MINI_SIZE}px;pointer-events:none;font-family:system-ui,sans-serif;z-index:45;`;
+    `position:fixed;top:14px;right:14px;width:${MINI_SIZE}px;height:${MINI_SIZE}px;pointer-events:auto;cursor:pointer;touch-action:manipulation;font-family:system-ui,sans-serif;z-index:45;`;
 
   const frame = document.createElement("div");
   frame.style.cssText =
@@ -250,6 +267,10 @@ export function createMinimap(container: HTMLElement, plan: DungeonPlan): Minima
     }
   }
 
+  wrap.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleFullMap();
+  });
   fullHeader.querySelector("[data-close]")?.addEventListener("click", () => toggleFullMap(false));
   fullBackdrop.addEventListener("click", (e) => {
     if (e.target === fullBackdrop) toggleFullMap(false);

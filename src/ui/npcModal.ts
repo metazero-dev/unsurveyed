@@ -391,7 +391,7 @@ export function createNpcModal(parent: HTMLElement, cb: NpcModalCallbacks): NpcM
 
   const box = document.createElement("div");
   box.style.cssText =
-    "width:min(660px,92vw);max-height:82vh;overflow-y:auto;background:rgba(18,13,26,0.96);border:1px solid #8a6c3e;border-radius:12px;padding:18px 22px;box-shadow:0 16px 48px rgba(0,0,0,0.8);";
+    "width:min(620px,94vw);max-height:82dvh;overflow-y:auto;box-sizing:border-box;background:rgba(18,13,26,0.96);border:1px solid #8a6c3e;border-radius:12px;padding:16px 18px;box-shadow:0 16px 48px rgba(0,0,0,0.8);";
   backdrop.appendChild(box);
   parent.appendChild(backdrop);
 

@@ -13,6 +13,8 @@ export interface PlayerInput {
   left: boolean;
   right: boolean;
   run: boolean;
+  analogX?: number;
+  analogY?: number;
 }
 
 export class Player {
@@ -301,7 +303,7 @@ export class Player {
       this.mixer.update(dt);
       return;
     }
-    // Camera-relative ground movement.
+    // Camera-relative ground movement (supports keyboard booleans + analog virtual stick).
     const forward = Player._forward.set(-Math.sin(cameraYaw), 0, -Math.cos(cameraYaw));
     const right = Player._right.set(-forward.z, 0, forward.x); // forward x up = right
     const move = Player._move.set(0, 0, 0);
@@ -310,10 +312,19 @@ export class Player {
     if (input.right) move.add(right);
     if (input.left) move.sub(right);
 
-    const moving = move.lengthSq() > 0;
-    if (moving) move.normalize();
+    const ax = input.analogX ?? 0;
+    const ay = input.analogY ?? 0;
+    if (ax * ax + ay * ay > 0.0064) {
+      move.addScaledVector(right, ax);
+      move.addScaledVector(forward, ay);
+    }
 
-    const speed = (input.run ? RUN_SPEED : WALK_SPEED) * speedMult;
+    const rawLen = move.length();
+    const moving = rawLen > 0.01;
+    if (moving) move.divideScalar(rawLen);
+
+    const analogScale = Math.min(1, rawLen);
+    const speed = (input.run ? RUN_SPEED : WALK_SPEED) * speedMult * analogScale;
     this.speed = moving ? speed : 0;
 
     if (moving) {

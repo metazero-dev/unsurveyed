@@ -8,7 +8,29 @@ export interface QuestTracker {
 }
 
 export function createQuestTracker(parent: HTMLElement): QuestTracker {
+  if (!document.getElementById("hc-quests-responsive")) {
+    const style = document.createElement("style");
+    style.id = "hc-quests-responsive";
+    style.textContent = `
+      @media (max-width: 820px), (pointer: coarse) {
+        #hud-quests {
+          top: calc(max(8px, env(safe-area-inset-top)) + 114px) !important;
+          right: max(8px, env(safe-area-inset-right)) !important;
+          width: 152px !important;
+          padding: 5px 7px !important;
+        }
+      }
+      @media (max-height: 460px) {
+        #hud-quests {
+          display: none !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
   const el = document.createElement("div");
+  el.id = "hud-quests";
   el.style.cssText =
     "position:fixed;top:220px;right:14px;width:214px;background:rgba(12,10,18,0.82);border:1px solid rgba(138,108,62,0.45);border-radius:8px;padding:8px 10px;font-family:system-ui,sans-serif;color:#f4efe6;pointer-events:none;z-index:44;display:none;box-shadow:0 4px 16px rgba(0,0,0,0.45);";
   parent.appendChild(el);

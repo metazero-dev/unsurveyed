@@ -8,6 +8,17 @@ export interface CustomCursor {
 }
 
 export function createCustomCursor(parent: HTMLElement): CustomCursor {
+  const isCoarsePointer = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+  if (isCoarsePointer) {
+    return {
+      setPosition() {},
+      setOrbiting() {},
+      setTargeting() {},
+      setVisible() {},
+      dispose() {},
+    };
+  }
+
   const style = document.createElement("style");
   style.textContent = `
     html, body, #app, #app *, canvas, button {

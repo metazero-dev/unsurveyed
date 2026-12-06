@@ -23,9 +23,9 @@ export interface TitleActions {
 }
 
 const BASE_CSS = `
-  .hc-overlay { position:fixed; inset:0; z-index:80; display:flex; align-items:center; justify-content:center; flex-direction:column; font-family:system-ui,sans-serif; color:#f4efe6; }
+  .hc-overlay { position:fixed; inset:0; z-index:80; display:flex; align-items:center; justify-content:center; flex-direction:column; font-family:system-ui,sans-serif; color:#f4efe6; overflow-y:auto; box-sizing:border-box; padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom)) 12px; }
   .hc-hidden { display:none !important; }
-  .hc-btn { pointer-events:auto; cursor:pointer; border:1px solid #6b5433; background:rgba(20,14,24,0.9); color:#f0d9a8; letter-spacing:0.14em; text-transform:uppercase; font-size:13px; padding:10px 22px; border-radius:6px; transition:all 0.15s ease; }
+  .hc-btn { pointer-events:auto; cursor:pointer; touch-action:manipulation; border:1px solid #6b5433; background:rgba(20,14,24,0.9); color:#f0d9a8; letter-spacing:0.14em; text-transform:uppercase; font-size:13px; padding:10px 22px; border-radius:6px; transition:all 0.15s ease; }
   .hc-btn:hover { background:rgba(60,40,30,0.95); border-color:#c79a4a; color:#ffe9b8; transform:translateY(-1px); }
 `;
 
@@ -62,6 +62,23 @@ function ensureStyle(): void {
     .hc-stat { text-align:center; }
     .hc-stat-num { font-size:26px; font-weight:700; color:#f0d9a8; }
     .hc-stat-label { font-size:9px; letter-spacing:0.16em; text-transform:uppercase; color:#8a7e6c; margin-top:3px; }
+    @media (max-width: 820px) {
+      .hc-title-inner { padding:8px 8px; }
+      .hc-title { font-size:clamp(22px,6.5vw,38px); letter-spacing:0.16em; }
+      .hc-chapter { font-size:11px; letter-spacing:0.22em; margin-bottom:10px; }
+      .hc-class-grid { grid-template-columns:repeat(2,1fr); gap:8px; max-width:440px; }
+      .hc-class-card { padding:8px; gap:3px; }
+      .hc-portrait { width:52px; height:52px; }
+      .hc-stats { flex-wrap:wrap; justify-content:center; gap:14px; }
+      .hc-over-sub { padding:0 12px; text-align:center; }
+    }
+    @media (max-height: 500px) {
+      .hc-class-grid { grid-template-columns:repeat(4,1fr); max-width:96vw; gap:6px; }
+      .hc-portrait { width:40px; height:40px; }
+      .hc-title { font-size:22px; }
+      .hc-chapter { margin-bottom:6px; }
+      .hc-class-tagline { display:none; }
+    }
   `;
   document.head.appendChild(style);
 }

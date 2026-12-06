@@ -18,11 +18,17 @@ export interface SkillsHud {
   update: (slots: SkillSlotData[]) => void;
 }
 
-function slotEl(slot: SkillSlotData): HTMLDivElement {
+function slotEl(slot: SkillSlotData, onActivate?: (id: string) => void): HTMLDivElement {
   const el = document.createElement("div");
   el.className = "skill-slot";
   el.style.cssText =
-    "position:relative;width:52px;height:52px;border-radius:8px;border:1px solid #4a3b26;background:rgba(22,18,30,0.82);box-shadow:0 2px 10px rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;overflow:hidden;";
+    "position:relative;width:52px;height:52px;border-radius:8px;border:1px solid #4a3b26;background:rgba(22,18,30,0.82);box-shadow:0 2px 10px rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;overflow:hidden;pointer-events:auto;cursor:pointer;touch-action:manipulation;";
+  el.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    onActivate?.(el.dataset.slotId ?? slot.id);
+  });
+  el.dataset.slotId = slot.id;
   const img = document.createElement("img");
   img.src = slot.icon;
   img.alt = slot.name;
@@ -46,7 +52,35 @@ function slotEl(slot: SkillSlotData): HTMLDivElement {
   return el;
 }
 
-export function createSkillsHud(container: HTMLElement): SkillsHud {
+export function createSkillsHud(container: HTMLElement, onActivate?: (id: string) => void): SkillsHud {
+  if (!document.getElementById("hc-skills-responsive")) {
+    const style = document.createElement("style");
+    style.id = "hc-skills-responsive";
+    style.textContent = `
+      @media (max-width: 820px), (pointer: coarse) {
+        #hud-skills {
+          right: max(10px, env(safe-area-inset-right)) !important;
+          bottom: max(10px, env(safe-area-inset-bottom)) !important;
+        }
+        #hud-skills > div {
+          display: grid !important;
+          grid-template-columns: repeat(4, 44px) !important;
+          gap: 6px !important;
+          justify-items: end !important;
+        }
+        #hud-skills .skill-slot {
+          width: 44px !important;
+          height: 44px !important;
+        }
+        #hud-skills .skill-slot img {
+          width: 30px !important;
+          height: 30px !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
   const root = document.createElement("div");
   root.id = "hud-skills";
   root.style.cssText =
@@ -67,7 +101,7 @@ export function createSkillsHud(container: HTMLElement): SkillsHud {
         seen.add(slot.id);
         let el = slotEls.get(slot.id);
         if (!el) {
-          el = slotEl(slot);
+          el = slotEl(slot, onActivate);
           slotEls.set(slot.id, el);
           wrap.appendChild(el);
         }

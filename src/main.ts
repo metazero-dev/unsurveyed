@@ -59,6 +59,7 @@ import {
   type QuestId,
 } from "./rpg/quests";
 import { createQuestTracker, type QuestTracker } from "./ui/questTracker";
+import { createTouchControls, type TouchControls } from "./ui/touchControls";
 
 type GameMode = "boot" | "title" | "playing" | "paused" | "gameover" | "victory";
 
@@ -271,7 +272,11 @@ async function boot(): Promise<void> {
       const gl = renderer.getContext();
       const dbg = gl.getExtension("WEBGL_debug_renderer_info");
       const gpuName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? "") : "";
-      savedQuality = /intel|uhd|hd graphics|swiftshader|llvmpipe|mesa/i.test(gpuName) ? "low" : "medium";
+      const isMobile =
+        (window.matchMedia?.("(pointer: coarse)").matches ?? false) ||
+        /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+      savedQuality =
+        isMobile || /intel|uhd|hd graphics|swiftshader|llvmpipe|mesa/i.test(gpuName) ? "low" : "medium";
     } catch {
       savedQuality = "medium";
     }
@@ -348,6 +353,7 @@ async function boot(): Promise<void> {
 
   // Channeled Recall cast bar HUD (centered above hotbar)
   const recallBarWrap = document.createElement("div");
+  recallBarWrap.id = "hud-recall-bar";
   recallBarWrap.style.cssText =
     "position:fixed;left:50%;bottom:164px;transform:translateX(-50%);width:270px;background:rgba(12,10,20,0.88);border:1px solid rgba(110,203,255,0.65);border-radius:8px;padding:7px 10px;display:none;pointer-events:none;z-index:62;box-shadow:0 6px 22px rgba(0,0,0,0.6);font-family:system-ui,sans-serif;";
   const recallLabel = document.createElement("div");
@@ -364,7 +370,16 @@ async function boot(): Promise<void> {
   root.appendChild(recallBarWrap);
 
   const hud: Hud = createHud(root);
-  const skillsHud: SkillsHud = createSkillsHud(root);
+  const skillsHud: SkillsHud = createSkillsHud(root, (id) => {
+    if (mode !== "playing" || npcModal.isOpen() || skillbook.isOpen() || floorState?.minimap.isFullMapOpen()) return;
+    if (id === "melee") doPrimary();
+    else if (id === "cleave") doSkill1();
+    else if (id === "bolt") doSkill2();
+    else if (id === "heal") doSkill3();
+    else if (id === "dodge") doDodge();
+    else if (id === "potion") doPotion();
+    else if (id === "mana_potion") doManaPotion();
+  });
 
   const panels: Panels = createPanels(root, {
     onAllocate: (stat) => {
@@ -394,16 +409,83 @@ async function boot(): Promise<void> {
   const promptEl = document.createElement("div");
   promptEl.id = "hud-prompt";
   promptEl.style.cssText =
-    "position:fixed;left:50%;bottom:96px;transform:translateX(-50%);padding:7px 18px;background:rgba(14,10,20,0.88);border:1px solid #8a6c3e;border-radius:6px;font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:#f0d9a8;pointer-events:none;z-index:60;display:none;font-family:system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,0.6);";
+    "position:fixed;left:50%;bottom:96px;transform:translateX(-50%);padding:7px 18px;background:rgba(14,10,20,0.88);border:1px solid #8a6c3e;border-radius:6px;font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:#f0d9a8;pointer-events:auto;cursor:pointer;touch-action:manipulation;z-index:60;display:none;font-family:system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,0.6);";
+  promptEl.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen()) interact();
+  });
   root.appendChild(promptEl);
 
   const questTracker: QuestTracker = createQuestTracker(root);
   const customCursor: CustomCursor = createCustomCursor(root);
 
   const buffPillEl = document.createElement("div");
+  buffPillEl.id = "hud-buff-pills";
   buffPillEl.style.cssText =
     "position:fixed;right:18px;bottom:84px;display:none;gap:8px;align-items:center;pointer-events:none;z-index:55;font-family:system-ui,sans-serif;";
   root.appendChild(buffPillEl);
+
+  if (!document.getElementById("hc-main-hud-responsive")) {
+    const style = document.createElement("style");
+    style.id = "hc-main-hud-responsive";
+    style.textContent = `
+      @media (max-width: 820px), (pointer: coarse) {
+        #hud-prompt {
+          bottom: calc(max(10px, env(safe-area-inset-bottom)) + 154px) !important;
+          max-width: 84vw !important;
+          font-size: 11px !important;
+          padding: 6px 12px !important;
+          text-align: center !important;
+        }
+        #hud-buff-pills {
+          bottom: calc(max(10px, env(safe-area-inset-bottom)) + 154px) !important;
+          right: max(10px, env(safe-area-inset-right)) !important;
+        }
+        #hud-recall-bar {
+          bottom: calc(max(10px, env(safe-area-inset-bottom)) + 190px) !important;
+          width: min(240px, 72vw) !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  const touchControls: TouchControls = createTouchControls(root, {
+    onInteract: () => {
+      if (mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen()) interact();
+    },
+    onJump: () => {
+      if (mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen() && player?.jump()) sfx.play("dodge");
+    },
+    onCycleTarget: () => {
+      if (mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen()) cycleTabTarget();
+    },
+    onToggleInventory: () => {
+      if (mode !== "playing" || npcModal.isOpen()) return;
+      panels.toggle("inventory");
+      refreshPanels();
+      sfx.play("ui");
+    },
+    onToggleCharacter: () => {
+      if (mode !== "playing" || npcModal.isOpen()) return;
+      panels.toggle("character");
+      refreshPanels();
+      sfx.play("ui");
+    },
+    onToggleSkillbook: () => {
+      if (mode !== "playing" || npcModal.isOpen() || !currentClass || !combat || !activeSkills) return;
+      skillbook.update(currentClass, combat.level, activeSkills);
+      skillbook.toggle();
+      sfx.play("ui");
+    },
+    onRecall: () => {
+      if (mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen()) recallToSanctuary();
+    },
+    onPause: () => {
+      if (mode === "playing" || mode === "paused") togglePause();
+    },
+  });
 
   // ---- Mutable run state ----
   let mode: GameMode = "title";
@@ -2657,6 +2739,14 @@ async function boot(): Promise<void> {
   let lmbDown = false;
   let rmbDown = false;
   let orbitingCamera = false;
+  const touchPointers = new Map<number, { x: number; y: number }>();
+  let lastPinchDist = 0;
+  let lastTouchMs = 0;
+  const getTouchPairDist = (): number => {
+    const pts = [...touchPointers.values()];
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+  };
   const clearMovementInputs = (): void => {
     keys.forward = false;
     keys.back = false;
@@ -2666,6 +2756,9 @@ async function boot(): Promise<void> {
     lmbDown = false;
     rmbDown = false;
     orbitingCamera = false;
+    touchPointers.clear();
+    lastPinchDist = 0;
+    touchControls.reset();
     customCursor.setOrbiting(false);
   };
   const syncMouseButtons = (buttons: number): void => {
@@ -2675,6 +2768,7 @@ async function boot(): Promise<void> {
     customCursor.setOrbiting(orbitingCamera);
   };
   window.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
     customCursor.setPosition(e.clientX, e.clientY);
     if (mode === "playing" && !npcModal.isOpen()) {
       // Browsers report chorded second-button presses (LMB+RMB hold-to-walk) via buttons bitmask on pointermove!
@@ -2690,15 +2784,30 @@ async function boot(): Promise<void> {
   });
   // Track mousedown/mouseup too because browsers don't fire a second pointerdown while a button is already held
   renderer.domElement.addEventListener("mousedown", (e) => {
+    if (performance.now() - lastTouchMs < 900) return;
     if (mode !== "playing" || npcModal.isOpen()) return;
     if (e.button === 2) e.preventDefault();
     syncMouseButtons(e.buttons);
   });
   window.addEventListener("mouseup", (e) => {
+    if (performance.now() - lastTouchMs < 900) return;
     if (orbitingCamera || lmbDown || rmbDown) syncMouseButtons(e.buttons);
   });
   renderer.domElement.addEventListener("pointerdown", (e) => {
     bgm.unlock();
+    if (e.pointerType === "touch") {
+      lastTouchMs = performance.now();
+      e.preventDefault();
+      if (mode !== "playing" || npcModal.isOpen()) return;
+      touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchPointers.size === 2) lastPinchDist = getTouchPairDist();
+      try {
+        renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors
+      }
+      return;
+    }
     customCursor.setPosition(e.clientX, e.clientY);
     if (e.button === 2) e.preventDefault();
     if (mode !== "playing" || npcModal.isOpen()) return;
@@ -2712,11 +2821,41 @@ async function boot(): Promise<void> {
     }
   });
   renderer.domElement.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") {
+      const prev = touchPointers.get(e.pointerId);
+      if (!prev) return;
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
+      prev.x = e.clientX;
+      prev.y = e.clientY;
+      if (mode === "playing" && !npcModal.isOpen()) {
+        if (touchPointers.size === 1) {
+          followCamera.orbit(dx * 1.35, dy * 1.35);
+        } else if (touchPointers.size === 2) {
+          const dist = getTouchPairDist();
+          if (lastPinchDist > 0 && dist > 0) {
+            followCamera.zoom((lastPinchDist - dist) * 2.4);
+          }
+          lastPinchDist = dist;
+        }
+      }
+      return;
+    }
     if (orbitingCamera) followCamera.orbit(e.movementX, e.movementY);
   });
+  const endTouchPointer = (e: PointerEvent) => {
+    lastTouchMs = performance.now();
+    touchPointers.delete(e.pointerId);
+    if (touchPointers.size < 2) lastPinchDist = 0;
+  };
   renderer.domElement.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "touch") {
+      endTouchPointer(e);
+      return;
+    }
     syncMouseButtons(e.buttons);
   });
+  renderer.domElement.addEventListener("pointercancel", endTouchPointer);
   renderer.domElement.addEventListener("pointerleave", () => {
     if (!orbitingCamera) cursorAim.clearPointer();
   });
@@ -2943,6 +3082,7 @@ async function boot(): Promise<void> {
     if (mode === "playing" && player && combat && floorState && inventory && currentClass) {
       const modalPaused = npcModal.isOpen() || floorState.minimap.isFullMapOpen() || skillbook.isOpen();
       if (modalPaused) clearMovementInputs();
+      touchControls.setVisible(!modalPaused && panels.openPanels().length === 0);
       let dt = modalPaused ? 0 : rawDt;
       if (combat.hitstop > 0) {
         combat.hitstop = Math.max(0, combat.hitstop - rawDt);
@@ -2950,13 +3090,16 @@ async function boot(): Promise<void> {
       }
 
       if (!modalPaused) {
+        const joy = touchControls.getMove();
         input.forward = keys.forward || (lmbDown && rmbDown);
         input.back = keys.back;
         input.left = keys.left;
         input.right = keys.right;
-        input.run = keys.run;
+        input.analogX = joy.x;
+        input.analogY = joy.y;
+        input.run = keys.run || joy.run;
         if (recallChanneling) {
-          if (input.forward || input.back || input.left || input.right || playerDied) {
+          if (input.forward || input.back || input.left || input.right || joy.active || playerDied) {
             cancelRecall("RECALL CANCELED");
           } else {
             recallElapsed += dt;
@@ -3328,6 +3471,9 @@ async function boot(): Promise<void> {
       if (panels.openPanels().length > 0) {
         panels.update(panelData());
       }
+      touchControls.setInteractHighlighted(promptEl.style.display !== "none");
+    } else {
+      touchControls.setVisible(false);
     }
 
     renderer.render(scene, followCamera.camera);

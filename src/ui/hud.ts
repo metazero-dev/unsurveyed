@@ -68,9 +68,48 @@ export function createHud(container: HTMLElement): Hud {
   `;
 
   const banner = document.createElement("div");
+  banner.id = "hud-banner";
   banner.style.cssText =
     "position:fixed;top:22px;left:50%;transform:translateX(-50%);padding:10px 26px;background:rgba(14,10,20,0.78);border:1px solid #6b5433;border-radius:8px;font-size:16px;letter-spacing:0.28em;text-transform:uppercase;color:#f0d9a8;text-shadow:0 2px 6px rgba(0,0,0,0.8);opacity:1;transition:opacity 0.4s ease;pointer-events:none;z-index:60;font-family:system-ui,-apple-system,sans-serif;white-space:nowrap;";
   banner.textContent = "Floor 1 · Lanternhearth";
+
+  if (!document.getElementById("hc-hud-responsive")) {
+    const style = document.createElement("style");
+    style.id = "hc-hud-responsive";
+    style.textContent = `
+      @media (max-width: 820px), (pointer: coarse) {
+        #hud-vitals {
+          top: max(8px, env(safe-area-inset-top)) !important;
+          bottom: auto !important;
+          left: max(10px, env(safe-area-inset-left)) !important;
+          width: 162px !important;
+          gap: 4px !important;
+        }
+        #hud-vitals .class-line { font-size: 11px !important; gap: 5px !important; }
+        #hud-target {
+          top: max(8px, env(safe-area-inset-top)) !important;
+          left: 50% !important;
+          transform: translateX(-50%) !important;
+          min-width: 158px !important;
+          max-width: 44vw !important;
+          padding: 5px 8px !important;
+          gap: 6px !important;
+        }
+        #hud-target .target-icon { width: 32px !important; height: 32px !important; }
+        #hud-target .target-hint { display: none !important; }
+        #hud-banner {
+          top: 56px !important;
+          padding: 6px 14px !important;
+          font-size: 12px !important;
+          letter-spacing: 0.14em !important;
+          max-width: 88vw !important;
+          overflow: hidden !important;
+          text-overflow: ellipsis !important;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
 
   const vignette = document.createElement("div");
   vignette.style.cssText =
