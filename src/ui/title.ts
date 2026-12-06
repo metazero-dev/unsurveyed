@@ -20,6 +20,7 @@ export interface TitleActions {
   onQuitToTitle: () => void;
   initialQuality?: GraphicsQuality;
   onCycleQuality?: () => GraphicsQuality;
+  onToggleFullscreen?: () => void;
 }
 
 const BASE_CSS = `
@@ -170,14 +171,21 @@ export function createTitleScreen(parent: HTMLElement, actions: TitleActions): T
   const initialQ: GraphicsQuality = actions.initialQuality ?? "medium";
   const titleGfxBtn = document.createElement("button");
   titleGfxBtn.className = "hc-btn";
-  titleGfxBtn.style.cssText = "margin-top:10px;font-size:11px;padding:6px 14px;";
+  titleGfxBtn.style.cssText = "font-size:11px;padding:6px 14px;";
   titleGfxBtn.textContent = formatQuality(initialQ);
+  const titleFsBtn = document.createElement("button");
+  titleFsBtn.className = "hc-btn";
+  titleFsBtn.style.cssText = "font-size:11px;padding:6px 14px;";
+  titleFsBtn.textContent = "Fullscreen";
+  const titleControlsRow = document.createElement("div");
+  titleControlsRow.style.cssText = "display:flex;justify-content:center;gap:8px;margin-top:10px;flex-wrap:wrap;";
+  titleControlsRow.append(titleGfxBtn, titleFsBtn);
   inner.appendChild(h1);
   inner.appendChild(chapter);
   inner.appendChild(continueBtn);
   inner.appendChild(grid);
   inner.appendChild(foot);
-  inner.appendChild(titleGfxBtn);
+  inner.appendChild(titleControlsRow);
   root.appendChild(inner);
 
   // ---- Pause ----
@@ -191,11 +199,13 @@ export function createTitleScreen(parent: HTMLElement, actions: TitleActions): T
       <button class="hc-btn" data-act="resume">Resume</button>
       <button class="hc-btn" data-act="save">Save Run</button>
       <button class="hc-btn" data-act="gfx">${formatQuality(initialQ)}</button>
+      <button class="hc-btn" data-act="fs">Fullscreen</button>
       <button class="hc-btn" data-act="quit">Character Select</button>
     </div>
   `;
   const saveMsgEl = pause.querySelector<HTMLElement>(".hc-save-msg")!;
   const pauseGfxBtn = pause.querySelector<HTMLElement>('[data-act="gfx"]')!;
+  const pauseFsBtn = pause.querySelector<HTMLElement>('[data-act="fs"]')!;
   const handleCycleQuality = () => {
     const next = actions.onCycleQuality?.();
     if (next) {
@@ -206,6 +216,17 @@ export function createTitleScreen(parent: HTMLElement, actions: TitleActions): T
   };
   titleGfxBtn.addEventListener("click", handleCycleQuality);
   pauseGfxBtn.addEventListener("click", handleCycleQuality);
+  titleFsBtn.addEventListener("click", () => actions.onToggleFullscreen?.());
+  pauseFsBtn.addEventListener("click", () => actions.onToggleFullscreen?.());
+  const syncFsLabels = () => {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    const label = doc.fullscreenElement || doc.webkitFullscreenElement ? "Exit Fullscreen" : "Fullscreen";
+    titleFsBtn.textContent = label;
+    pauseFsBtn.textContent = label;
+  };
+  document.addEventListener("fullscreenchange", syncFsLabels);
+  document.addEventListener("webkitfullscreenchange", syncFsLabels);
+  syncFsLabels();
   pause.querySelector('[data-act="resume"]')!.addEventListener("click", () => actions.onResume());
   pause.querySelector('[data-act="save"]')!.addEventListener("click", () => {
     const ok = actions.onSave?.() ?? false;
@@ -306,6 +327,8 @@ export function createTitleScreen(parent: HTMLElement, actions: TitleActions): T
       victory.classList.add("hc-hidden");
     },
     dispose() {
+      document.removeEventListener("fullscreenchange", syncFsLabels);
+      document.removeEventListener("webkitfullscreenchange", syncFsLabels);
       root.remove();
     },
   };

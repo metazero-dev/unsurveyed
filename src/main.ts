@@ -462,8 +462,7 @@ async function boot(): Promise<void> {
     }
   }
 
-  function requestGameFullscreen(onlyMobile = false): void {
-    if (onlyMobile && !touchControls.enabled) return;
+  function requestGameFullscreen(): void {
     const doc = document as Document & {
       webkitFullscreenElement?: Element | null;
       webkitExitFullscreen?: () => Promise<void> | void;
@@ -474,29 +473,25 @@ async function boot(): Promise<void> {
     };
     if (typeof el.requestFullscreen === "function") {
       try {
-        el.requestFullscreen({ navigationUI: "hide" }).catch(() => {
-          el.requestFullscreen().catch(() => {
-            if (!onlyMobile) showFullscreenBlockedHint();
-          });
+        Promise.resolve(el.requestFullscreen()).catch(() => {
+          showFullscreenBlockedHint();
         });
       } catch {
-        el.requestFullscreen().catch(() => {
-          if (!onlyMobile) showFullscreenBlockedHint();
-        });
+        showFullscreenBlockedHint();
       }
       return;
     }
     if (typeof el.webkitRequestFullscreen === "function") {
       try {
         Promise.resolve(el.webkitRequestFullscreen()).catch(() => {
-          if (!onlyMobile) showFullscreenBlockedHint();
+          showFullscreenBlockedHint();
         });
       } catch {
-        if (!onlyMobile) showFullscreenBlockedHint();
+        showFullscreenBlockedHint();
       }
       return;
     }
-    if (!onlyMobile) showFullscreenBlockedHint();
+    showFullscreenBlockedHint();
   }
 
   function toggleGameFullscreen(): void {
@@ -513,7 +508,7 @@ async function boot(): Promise<void> {
         // Ignore webkit exit fullscreen errors
       }
     } else {
-      requestGameFullscreen(false);
+      requestGameFullscreen();
     }
   }
 
@@ -837,17 +832,12 @@ async function boot(): Promise<void> {
   }
 
   const title: TitleScreen = createTitleScreen(root, {
-    onStart: (classId) => {
-      requestGameFullscreen(true);
-      void startRun(classId);
-    },
-    onContinue: () => {
-      requestGameFullscreen(true);
-      void continueSavedRun();
-    },
+    onStart: (classId) => void startRun(classId),
+    onContinue: () => void continueSavedRun(),
     onSave: () => persistCurrentRun(),
     onResume: () => togglePause(false),
     onQuitToTitle: () => quitToTitle(),
+    onToggleFullscreen: () => toggleGameFullscreen(),
     initialQuality: graphicsQuality,
     onCycleQuality: () => {
       const order: GraphicsQuality[] = ["low", "medium", "high"];

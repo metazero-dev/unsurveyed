@@ -182,6 +182,19 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
     () => syncMenu(!menuOpen)
   );
 
+  const menuRow = document.createElement("div");
+  menuRow.style.cssText = "display:flex;align-items:center;gap:6px;pointer-events:none;";
+
+  const fsBtn = makeClickTouchBtn(
+    "⛶",
+    "width:32px;height:30px;padding:0;font-size:15px;line-height:1;opacity:0.78;border-radius:7px;",
+    () => {
+      syncMenu(false);
+      actions.onToggleFullscreen();
+    }
+  );
+  fsBtn.title = "Toggle Fullscreen";
+
   const drawerItemCss = "font-size:10px;padding:6px 10px;border-radius:6px;";
   const makeMenuAction = (label: string, fn: () => void) =>
     makeTouchBtn(label, drawerItemCss, () => {
@@ -195,16 +208,23 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
     makeMenuAction("Skills", actions.onToggleSkillbook),
     makeMenuAction("Quests", actions.onToggleQuests),
     makeMenuAction("Recall", actions.onRecall),
-    makeMenuAction("Pause", actions.onPause),
-    makeClickTouchBtn("Full", drawerItemCss, () => {
-      syncMenu(false);
-      actions.onToggleFullscreen();
-    })
+    makeMenuAction("Pause", actions.onPause)
   );
 
-  menuWrap.append(menuToggleBtn, menuDrawer);
+  menuRow.append(menuToggleBtn, fsBtn);
+  menuWrap.append(menuRow, menuDrawer);
   root.appendChild(menuWrap);
   parent.appendChild(root);
+
+  const syncFullscreenBtn = () => {
+    const doc = document as Document & { webkitFullscreenElement?: Element | null };
+    const isFs = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+    fsBtn.textContent = isFs ? "⤢" : "⛶";
+    fsBtn.style.borderColor = isFs ? "#d4af64" : "#6b5433";
+  };
+  document.addEventListener("fullscreenchange", syncFullscreenBtn);
+  document.addEventListener("webkitfullscreenchange", syncFullscreenBtn);
+  syncFullscreenBtn();
 
   function syncVisibility(): void {
     root.style.display = touchDetected && desiredVisible ? "block" : "none";
@@ -257,6 +277,8 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
     },
     dispose() {
       window.removeEventListener("touchstart", onFirstTouch);
+      document.removeEventListener("fullscreenchange", syncFullscreenBtn);
+      document.removeEventListener("webkitfullscreenchange", syncFullscreenBtn);
       root.remove();
     },
   };
