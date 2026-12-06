@@ -401,6 +401,7 @@ export function createNpcModal(parent: HTMLElement, cb: NpcModalCallbacks): NpcM
   let currentScript: DialogueScript | null = null;
   let activePages: string[] = [];
   let pageIdx = 0;
+  let openedAt = 0;
 
   function renderDialogue(): void {
     if (!currentScript) return;
@@ -653,6 +654,7 @@ export function createNpcModal(parent: HTMLElement, cb: NpcModalCallbacks): NpcM
   function openShop(): void {
     mode = "shop";
     statusMsg = "";
+    openedAt = performance.now();
     backdrop.style.display = "flex";
     renderShop();
   }
@@ -660,6 +662,7 @@ export function createNpcModal(parent: HTMLElement, cb: NpcModalCallbacks): NpcM
   function openForge(): void {
     mode = "forge";
     statusMsg = "";
+    openedAt = performance.now();
     backdrop.style.display = "flex";
     renderForge();
   }
@@ -668,6 +671,7 @@ export function createNpcModal(parent: HTMLElement, cb: NpcModalCallbacks): NpcM
     mode = "dialogue";
     currentRole = role;
     statusMsg = "";
+    openedAt = performance.now();
     currentScript = buildDialogue(role, floorId, cb.getProgression());
     activePages = currentScript.intro;
     pageIdx = 0;
@@ -687,6 +691,17 @@ export function createNpcModal(parent: HTMLElement, cb: NpcModalCallbacks): NpcM
     mode = "closed";
     backdrop.style.display = "none";
   }
+
+  backdrop.addEventListener(
+    "click",
+    (e) => {
+      if (performance.now() - openedAt < 300) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    },
+    { capture: true }
+  );
 
   backdrop.addEventListener("click", (e) => {
     if (e.target === backdrop) close();
