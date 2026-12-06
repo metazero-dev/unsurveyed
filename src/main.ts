@@ -456,23 +456,62 @@ async function boot(): Promise<void> {
     document.head.appendChild(style);
   }
 
-  function requestGameFullscreen(onlyMobile = false): void {
-    if (onlyMobile && !touchControls.enabled) return;
-    if (document.fullscreenElement) return;
-    const el = document.documentElement;
-    if (typeof el.requestFullscreen !== "function") return;
-    try {
-      el.requestFullscreen({ navigationUI: "hide" }).catch(() => {
-        el.requestFullscreen().catch(() => {});
-      });
-    } catch {
-      el.requestFullscreen().catch(() => {});
+  function showFullscreenBlockedHint(): void {
+    if (player) {
+      floats.spawn(player.pos, "Browser blocked fullscreen — try Add to Home Screen", "info");
     }
   }
 
+  function requestGameFullscreen(onlyMobile = false): void {
+    if (onlyMobile && !touchControls.enabled) return;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    if (doc.fullscreenElement || doc.webkitFullscreenElement) return;
+    const el = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void> | void;
+    };
+    if (typeof el.requestFullscreen === "function") {
+      try {
+        el.requestFullscreen({ navigationUI: "hide" }).catch(() => {
+          el.requestFullscreen().catch(() => {
+            if (!onlyMobile) showFullscreenBlockedHint();
+          });
+        });
+      } catch {
+        el.requestFullscreen().catch(() => {
+          if (!onlyMobile) showFullscreenBlockedHint();
+        });
+      }
+      return;
+    }
+    if (typeof el.webkitRequestFullscreen === "function") {
+      try {
+        Promise.resolve(el.webkitRequestFullscreen()).catch(() => {
+          if (!onlyMobile) showFullscreenBlockedHint();
+        });
+      } catch {
+        if (!onlyMobile) showFullscreenBlockedHint();
+      }
+      return;
+    }
+    if (!onlyMobile) showFullscreenBlockedHint();
+  }
+
   function toggleGameFullscreen(): void {
-    if (document.fullscreenElement) {
-      document.exitFullscreen?.().catch(() => {});
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    if (doc.fullscreenElement) {
+      doc.exitFullscreen?.().catch(() => {});
+    } else if (doc.webkitFullscreenElement) {
+      try {
+        Promise.resolve(doc.webkitExitFullscreen?.()).catch(() => {});
+      } catch {
+        // Ignore webkit exit fullscreen errors
+      }
     } else {
       requestGameFullscreen(false);
     }
@@ -2956,6 +2995,7 @@ async function boot(): Promise<void> {
   window.addEventListener("orientationchange", () => setTimeout(handleViewportResize, 80));
   window.visualViewport?.addEventListener("resize", handleViewportResize);
   document.addEventListener("fullscreenchange", handleViewportResize);
+  document.addEventListener("webkitfullscreenchange", handleViewportResize);
 
   // ---- Debug harness ----
   let frameCount = 0;

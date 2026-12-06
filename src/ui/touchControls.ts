@@ -36,6 +36,23 @@ function makeTouchBtn(label: string, css: string, onPress: () => void): HTMLButt
   return btn;
 }
 
+function makeClickTouchBtn(label: string, css: string, onPress: () => void): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = label;
+  btn.style.cssText =
+    "pointer-events:auto;touch-action:manipulation;font-family:system-ui,-apple-system,sans-serif;color:#f0d9a8;background:rgba(16,12,24,0.74);border:1px solid #6b5433;border-radius:8px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;box-shadow:0 4px 12px rgba(0,0,0,0.45);cursor:pointer;" +
+    css;
+  btn.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+  });
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onPress();
+  });
+  return btn;
+}
+
 export function createTouchControls(parent: HTMLElement, actions: TouchControlsActions): TouchControls {
   let touchDetected =
     (window.matchMedia?.("(pointer: coarse)").matches ?? false) || (navigator.maxTouchPoints ?? 0) > 0;
@@ -179,7 +196,10 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
     makeMenuAction("Quests", actions.onToggleQuests),
     makeMenuAction("Recall", actions.onRecall),
     makeMenuAction("Pause", actions.onPause),
-    makeMenuAction("Full", actions.onToggleFullscreen)
+    makeClickTouchBtn("Full", drawerItemCss, () => {
+      syncMenu(false);
+      actions.onToggleFullscreen();
+    })
   );
 
   menuWrap.append(menuToggleBtn, menuDrawer);

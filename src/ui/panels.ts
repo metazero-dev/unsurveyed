@@ -65,6 +65,7 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
           width: min(320px, 92vw) !important;
           max-height: 80dvh !important;
           overflow-y: auto !important;
+          touch-action: pan-y !important;
           box-sizing: border-box !important;
         }
       }
@@ -75,6 +76,12 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
   const root = document.createElement("div");
   root.style.cssText =
     "position:fixed;inset:0;pointer-events:none;font-family:system-ui,-apple-system,sans-serif;color:#f4efe6;z-index:70;";
+
+  const backdrop = document.createElement("div");
+  backdrop.id = "panels-backdrop";
+  backdrop.style.cssText =
+    "position:fixed;inset:0;background:rgba(8,6,12,0.52);display:none;pointer-events:auto;touch-action:manipulation;";
+  root.appendChild(backdrop);
 
   // Tooltip (shared)
   const tooltip = document.createElement("div");
@@ -92,7 +99,7 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
       <div class="char-title" style="font-size:18px;letter-spacing:0.12em;text-transform:uppercase;color:#f0d9a8;"></div>
       <div style="display:flex;align-items:center;gap:8px;">
         <div class="char-level" style="font-size:12px;color:#d8cfc0;"></div>
-        <button type="button" data-close-char style="background:transparent;border:1px solid #6b5634;color:#f0d9a8;border-radius:5px;padding:2px 7px;cursor:pointer;font-size:11px;">✕</button>
+        <button type="button" data-close-char style="min-width:34px;min-height:34px;background:rgba(48,36,24,0.88);border:1px solid #8a6c3e;color:#f0d9a8;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:14px;font-weight:700;touch-action:manipulation;">✕</button>
       </div>
     </div>
     <div class="xp-wrap" style="margin-bottom:10px;">
@@ -114,7 +121,7 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
   inventory.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #3d3348;padding-bottom:8px;margin-bottom:10px;">
       <span style="font-size:18px;letter-spacing:0.12em;text-transform:uppercase;color:#f0d9a8;">Inventory</span>
-      <button type="button" data-close-inv style="background:transparent;border:1px solid #6b5634;color:#f0d9a8;border-radius:5px;padding:2px 7px;cursor:pointer;font-size:11px;">✕</button>
+      <button type="button" data-close-inv style="min-width:34px;min-height:34px;background:rgba(48,36,24,0.88);border:1px solid #8a6c3e;color:#f0d9a8;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:14px;font-weight:700;touch-action:manipulation;">✕</button>
     </div>
     <div class="inv-gold" style="display:flex;align-items:center;gap:6px;font-size:14px;color:#ffd24a;margin-bottom:8px;"></div>
     <div class="inv-potions" style="display:flex;gap:10px;margin-bottom:10px;font-size:12px;"></div>
@@ -275,25 +282,51 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
     if (xpText && d.xp !== lastData.xp) refresh(d);
   }
 
+  const isCompactViewport = () =>
+    window.innerWidth <= 960 || (window.matchMedia?.("(pointer: coarse)").matches ?? false);
+
   const setPanelDisplay = () => {
     character.style.display = open.character ? "block" : "none";
     inventory.style.display = open.inventory ? "block" : "none";
+    backdrop.style.display = (open.character || open.inventory) && isCompactViewport() ? "block" : "none";
     if (!open.character && !open.inventory) hideTooltip();
   };
 
-  character.querySelector("[data-close-char]")?.addEventListener("click", () => {
+  const closeAll = (e: Event) => {
+    e.stopPropagation();
+    if (e.type === "pointerdown") e.preventDefault();
     open.character = false;
-    setPanelDisplay();
-  });
-  inventory.querySelector("[data-close-inv]")?.addEventListener("click", () => {
     open.inventory = false;
     setPanelDisplay();
-  });
+  };
+  backdrop.addEventListener("pointerdown", closeAll);
+  backdrop.addEventListener("click", closeAll);
+
+  const closeChar = (e: Event) => {
+    e.stopPropagation();
+    if (e.type === "pointerdown") e.preventDefault();
+    open.character = false;
+    setPanelDisplay();
+  };
+  const closeInv = (e: Event) => {
+    e.stopPropagation();
+    if (e.type === "pointerdown") e.preventDefault();
+    open.inventory = false;
+    setPanelDisplay();
+  };
+
+  const charCloseBtn = character.querySelector("[data-close-char]");
+  charCloseBtn?.addEventListener("pointerdown", closeChar);
+  charCloseBtn?.addEventListener("click", closeChar);
+
+  const invCloseBtn = inventory.querySelector("[data-close-inv]");
+  invCloseBtn?.addEventListener("pointerdown", closeInv);
+  invCloseBtn?.addEventListener("click", closeInv);
 
   return {
     toggle(name) {
       open[name] = !open[name];
-      if (open[name] && window.innerWidth <= 820) {
+      if (open[name] && window.innerWidth <= 960) {
         const other = name === "character" ? "inventory" : "character";
         open[other] = false;
       }
