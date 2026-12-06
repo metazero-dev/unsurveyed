@@ -456,6 +456,28 @@ async function boot(): Promise<void> {
     document.head.appendChild(style);
   }
 
+  function requestGameFullscreen(onlyMobile = false): void {
+    if (onlyMobile && !touchControls.enabled) return;
+    if (document.fullscreenElement) return;
+    const el = document.documentElement;
+    if (typeof el.requestFullscreen !== "function") return;
+    try {
+      el.requestFullscreen({ navigationUI: "hide" }).catch(() => {
+        el.requestFullscreen().catch(() => {});
+      });
+    } catch {
+      el.requestFullscreen().catch(() => {});
+    }
+  }
+
+  function toggleGameFullscreen(): void {
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      requestGameFullscreen(false);
+    }
+  }
+
   const touchControls: TouchControls = createTouchControls(root, {
     onInteract: () => {
       if (mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen()) interact();
@@ -492,6 +514,7 @@ async function boot(): Promise<void> {
     onPause: () => {
       if (mode === "playing" || mode === "paused") togglePause();
     },
+    onToggleFullscreen: () => toggleGameFullscreen(),
   });
 
   // ---- Mutable run state ----
@@ -775,8 +798,14 @@ async function boot(): Promise<void> {
   }
 
   const title: TitleScreen = createTitleScreen(root, {
-    onStart: (classId) => void startRun(classId),
-    onContinue: () => void continueSavedRun(),
+    onStart: (classId) => {
+      requestGameFullscreen(true);
+      void startRun(classId);
+    },
+    onContinue: () => {
+      requestGameFullscreen(true);
+      void continueSavedRun();
+    },
     onSave: () => persistCurrentRun(),
     onResume: () => togglePause(false),
     onQuitToTitle: () => quitToTitle(),
@@ -2926,6 +2955,7 @@ async function boot(): Promise<void> {
   window.addEventListener("resize", handleViewportResize);
   window.addEventListener("orientationchange", () => setTimeout(handleViewportResize, 80));
   window.visualViewport?.addEventListener("resize", handleViewportResize);
+  document.addEventListener("fullscreenchange", handleViewportResize);
 
   // ---- Debug harness ----
   let frameCount = 0;

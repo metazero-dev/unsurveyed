@@ -1,0 +1,9 @@
+{
+  "name": "Unsurveyed: The First Descent",
+  "short_name": "Unsurveyed",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#121018",
+  "theme_color": "#121018"
+}

@@ -9,6 +9,7 @@ export interface TouchControlsActions {
   onToggleQuests: () => void;
   onRecall: () => void;
   onPause: () => void;
+  onToggleFullscreen: () => void;
 }
 
 export interface TouchControls {
@@ -177,7 +178,8 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
     makeMenuAction("Skills", actions.onToggleSkillbook),
     makeMenuAction("Quests", actions.onToggleQuests),
     makeMenuAction("Recall", actions.onRecall),
-    makeMenuAction("Pause", actions.onPause)
+    makeMenuAction("Pause", actions.onPause),
+    makeMenuAction("Full", actions.onToggleFullscreen)
   );
 
   menuWrap.append(menuToggleBtn, menuDrawer);
