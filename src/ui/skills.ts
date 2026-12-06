@@ -34,6 +34,7 @@ function slotEl(slot: SkillSlotData, onActivate?: (id: string) => void): HTMLDiv
   img.alt = slot.name;
   img.style.cssText = "width:36px;height:36px;object-fit:contain;filter:drop-shadow(0 0 4px rgba(0,0,0,0.6));";
   const key = document.createElement("span");
+  key.className = "slot-key";
   key.textContent = slot.key;
   key.style.cssText =
     "position:absolute;top:2px;left:4px;font-size:10px;font-weight:700;color:#f0d9a8;text-shadow:0 1px 2px rgba(0,0,0,0.9);";
@@ -59,27 +60,84 @@ export function createSkillsHud(container: HTMLElement, onActivate?: (id: string
     style.textContent = `
       @media (max-width: 960px), (pointer: coarse) {
         #hud-skills {
-          right: max(10px, env(safe-area-inset-right)) !important;
-          bottom: max(10px, env(safe-area-inset-bottom)) !important;
+          right: max(12px, min(env(safe-area-inset-right), 18px)) !important;
+          bottom: max(12px, env(safe-area-inset-bottom)) !important;
         }
         #hud-skills > div {
-          display: grid !important;
-          grid-template-columns: repeat(4, 40px) !important;
-          gap: 5px !important;
-          justify-items: end !important;
+          position: relative !important;
+          display: block !important;
+          width: 196px !important;
+          height: 190px !important;
+          pointer-events: none !important;
         }
         #hud-skills .skill-slot {
-          width: 40px !important;
-          height: 40px !important;
-        }
-        #hud-skills .skill-slot[data-slot-id="melee"] {
-          border-color: #d4af64 !important;
-          box-shadow: 0 0 8px rgba(212, 175, 100, 0.35) !important;
+          position: absolute !important;
+          border-radius: 50% !important;
+          width: 46px !important;
+          height: 46px !important;
+          background: rgba(16, 12, 24, 0.78) !important;
+          border: 1.5px solid rgba(180, 146, 86, 0.65) !important;
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55) !important;
         }
         #hud-skills .skill-slot img {
-          width: 26px !important;
-          height: 26px !important;
+          width: 28px !important;
+          height: 28px !important;
         }
+        #hud-skills .skill-slot .cd-overlay {
+          border-radius: 50% !important;
+          font-size: 11px !important;
+        }
+        #hud-skills .skill-slot .slot-count {
+          bottom: 3px !important;
+          right: 6px !important;
+          font-size: 9px !important;
+        }
+        #hud-skills .skill-slot[data-slot-id="melee"] {
+          right: 4px !important;
+          bottom: 4px !important;
+          width: 64px !important;
+          height: 64px !important;
+          border: 2px solid #e2b862 !important;
+          background: radial-gradient(circle at 35% 30%, rgba(92, 62, 24, 0.9), rgba(20, 14, 28, 0.88)) !important;
+          box-shadow: 0 0 14px rgba(226, 184, 98, 0.35), 0 4px 16px rgba(0, 0, 0, 0.6) !important;
+        }
+        #hud-skills .skill-slot[data-slot-id="melee"] img {
+          width: 38px !important;
+          height: 38px !important;
+        }
+        #hud-skills .skill-slot[data-slot-id="cleave"] { right: 91px !important; bottom: 13px !important; }
+        #hud-skills .skill-slot[data-slot-id="bolt"] { right: 68px !important; bottom: 68px !important; }
+        #hud-skills .skill-slot[data-slot-id="heal"] { right: 13px !important; bottom: 91px !important; }
+        #hud-skills .skill-slot[data-slot-id="dodge"] {
+          right: 146px !important;
+          bottom: 12px !important;
+          width: 42px !important;
+          height: 42px !important;
+        }
+        #hud-skills .skill-slot[data-slot-id="dodge"] img {
+          width: 24px !important;
+          height: 24px !important;
+        }
+        #hud-skills .skill-slot[data-slot-id="potion"] {
+          right: 76px !important;
+          bottom: 126px !important;
+          width: 36px !important;
+          height: 36px !important;
+        }
+        #hud-skills .skill-slot[data-slot-id="mana_potion"] {
+          right: 26px !important;
+          bottom: 148px !important;
+          width: 36px !important;
+          height: 36px !important;
+        }
+        #hud-skills .skill-slot[data-slot-id="potion"] img,
+        #hud-skills .skill-slot[data-slot-id="mana_potion"] img {
+          width: 22px !important;
+          height: 22px !important;
+        }
+      }
+      @media (pointer: coarse) {
+        #hud-skills .slot-key { display: none !important; }
       }
     `;
     document.head.appendChild(style);

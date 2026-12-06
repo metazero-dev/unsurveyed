@@ -64,30 +64,35 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
   root.id = "hud-touch-controls";
   root.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:61;display:none;";
 
-  // ---- Ghosted Left Virtual Analog Joystick (96x96) ----
-  const joyRadius = 48;
-  const maxTravel = 36;
+  // ---- Dynamic Floating Left Virtual Analog Joystick ----
+  const joyRadius = 52;
+  const maxTravel = 38;
   const deadzone = 0.12;
+  const joyZone = document.createElement("div");
+  joyZone.style.cssText =
+    "position:fixed;left:0;bottom:0;width:min(42vw,240px);height:min(52vh,280px);pointer-events:auto;touch-action:none;";
+  root.appendChild(joyZone);
+
   const joyBase = document.createElement("div");
-  joyBase.style.cssText = `position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));width:${joyRadius * 2}px;height:${joyRadius * 2}px;border-radius:50%;background:rgba(16,12,24,0.46);border:1.5px solid rgba(214,178,110,0.55);box-shadow:0 6px 18px rgba(0,0,0,0.42);pointer-events:auto;touch-action:none;opacity:0.34;transition:opacity 0.16s ease;`;
+  const restingJoyCss = `position:fixed;left:66px;top:auto;bottom:max(66px,calc(env(safe-area-inset-bottom) + 56px));transform:translate(-50%,50%);width:${joyRadius * 2}px;height:${joyRadius * 2}px;border-radius:50%;background:rgba(16,12,24,0.46);border:1.5px solid rgba(214,178,110,0.55);box-shadow:0 6px 18px rgba(0,0,0,0.42);pointer-events:none;touch-action:none;opacity:0.16;transition:opacity 0.16s ease;`;
+  joyBase.style.cssText = restingJoyCss;
 
   const joyKnob = document.createElement("div");
   joyKnob.style.cssText =
-    "position:absolute;left:50%;top:50%;width:38px;height:38px;border-radius:50%;transform:translate(-50%,-50%);background:radial-gradient(circle at 35% 30%,rgba(255,228,168,0.9),rgba(176,122,46,0.75));border:1.5px solid #f0d9a8;box-shadow:0 2px 10px rgba(0,0,0,0.65);pointer-events:none;";
+    "position:absolute;left:50%;top:50%;width:40px;height:40px;border-radius:50%;transform:translate(-50%,-50%);background:radial-gradient(circle at 35% 30%,rgba(255,228,168,0.9),rgba(176,122,46,0.75));border:1.5px solid #f0d9a8;box-shadow:0 2px 10px rgba(0,0,0,0.65);pointer-events:none;";
   joyBase.appendChild(joyKnob);
   root.appendChild(joyBase);
 
   let joyPointerId: number | null = null;
+  let joyOriginX = 0;
+  let joyOriginY = 0;
   let joyX = 0;
   let joyY = 0;
   let joyMag = 0;
 
   function updateStick(clientX: number, clientY: number): void {
-    const rect = joyBase.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const rawDx = clientX - cx;
-    const rawDy = clientY - cy;
+    const rawDx = clientX - joyOriginX;
+    const rawDy = clientY - joyOriginY;
     const dist = Math.hypot(rawDx, rawDy);
     const clamped = Math.min(dist, maxTravel);
     const scale = dist > 1e-4 ? clamped / dist : 0;
@@ -112,25 +117,31 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
     joyX = 0;
     joyY = 0;
     joyMag = 0;
-    joyBase.style.opacity = "0.34";
+    joyBase.style.cssText = restingJoyCss;
     joyKnob.style.transform = "translate(-50%,-50%)";
   }
 
-  joyBase.addEventListener("pointerdown", (e) => {
+  joyZone.addEventListener("pointerdown", (e) => {
     e.stopPropagation();
     e.preventDefault();
     if (joyPointerId !== null) return;
     joyPointerId = e.pointerId;
+    joyOriginX = Math.max(joyRadius + 8, Math.min(window.innerWidth * 0.45, e.clientX));
+    joyOriginY = Math.max(joyRadius + 8, Math.min(window.innerHeight - joyRadius - 8, e.clientY));
+    joyBase.style.left = `${joyOriginX}px`;
+    joyBase.style.top = `${joyOriginY}px`;
+    joyBase.style.bottom = "auto";
+    joyBase.style.transform = "translate(-50%,-50%)";
     joyBase.style.opacity = "0.88";
     try {
-      joyBase.setPointerCapture(e.pointerId);
+      joyZone.setPointerCapture(e.pointerId);
     } catch {
       // Ignore capture errors on synthetic events
     }
     updateStick(e.clientX, e.clientY);
   });
 
-  joyBase.addEventListener("pointermove", (e) => {
+  joyZone.addEventListener("pointermove", (e) => {
     if (e.pointerId !== joyPointerId) return;
     e.stopPropagation();
     updateStick(e.clientX, e.clientY);
@@ -141,13 +152,13 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
     e.stopPropagation();
     resetStick();
   };
-  joyBase.addEventListener("pointerup", endStick);
-  joyBase.addEventListener("pointercancel", endStick);
+  joyZone.addEventListener("pointerup", endStick);
+  joyZone.addEventListener("pointercancel", endStick);
 
-  // ---- Compact Jump Chip (just above right 2x4 skill hotbar) ----
+  // ---- Round Jump Button in Outer Right Thumb Arc ----
   const jumpBtn = makeTouchBtn(
-    "Jump",
-    "position:fixed;right:max(10px,env(safe-area-inset-right));bottom:calc(max(10px,env(safe-area-inset-bottom)) + 92px);height:30px;padding:0 12px;font-size:10px;border-radius:999px;opacity:0.76;",
+    "JMP",
+    "position:fixed;right:calc(max(12px,min(env(safe-area-inset-right),18px)) + 124px);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 72px);width:42px;height:42px;padding:0;font-size:10px;font-weight:800;border-radius:50%;opacity:0.82;border-width:1.5px;border-color:rgba(180,146,86,0.65);z-index:2;",
     actions.onJump
   );
   root.appendChild(jumpBtn);
@@ -155,15 +166,15 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
   // ---- Contextual-Only Bottom-Center Interact Pill ----
   const interactBtn = makeTouchBtn(
     "Interact",
-    "display:none;position:fixed;left:50%;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 128px);transform:translateX(-50%);height:34px;max-width:min(280px,68vw);padding:0 14px;font-size:11px;border-radius:999px;border-color:#ffd24a;color:#fff2c6;background:rgba(92,62,22,0.92);box-shadow:0 0 14px rgba(255,208,90,0.42),0 4px 12px rgba(0,0,0,0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
+    "display:none;position:fixed;left:50%;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 156px);transform:translateX(-50%);height:34px;max-width:min(280px,68vw);padding:0 14px;font-size:11px;border-radius:999px;border-color:#ffd24a;color:#fff2c6;background:rgba(92,62,22,0.92);box-shadow:0 0 14px rgba(255,208,90,0.42),0 4px 12px rgba(0,0,0,0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2;",
     actions.onInteract
   );
   root.appendChild(interactBtn);
 
-  // ---- Top-Left Collapsible Menu (☰) below compact vitals ----
+  // ---- Top-Left Collapsible Menu (☰) + Fullscreen (⛶) cleanly below compact vitals ----
   const menuWrap = document.createElement("div");
   menuWrap.style.cssText =
-    "position:fixed;left:max(10px,env(safe-area-inset-left));top:calc(max(8px,env(safe-area-inset-top)) + 48px);display:flex;flex-direction:column;align-items:flex-start;gap:5px;pointer-events:none;";
+    "position:fixed;left:max(10px,min(env(safe-area-inset-left),16px));top:calc(max(8px,env(safe-area-inset-top)) + 58px);display:flex;flex-direction:column;align-items:flex-start;gap:5px;pointer-events:none;z-index:2;";
 
   const menuDrawer = document.createElement("div");
   menuDrawer.style.cssText =

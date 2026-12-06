@@ -55,7 +55,7 @@ export function createMinimap(container: HTMLElement, plan: DungeonPlan): Minima
           transform: scale(0.48);
           transform-origin: top right;
           top: max(8px, env(safe-area-inset-top)) !important;
-          right: max(8px, env(safe-area-inset-right)) !important;
+          right: max(10px, min(env(safe-area-inset-right), 16px)) !important;
         }
       }
     `;

@@ -81,11 +81,12 @@ export function createHud(container: HTMLElement): Hud {
         #hud-vitals {
           top: max(8px, env(safe-area-inset-top)) !important;
           bottom: auto !important;
-          left: max(10px, env(safe-area-inset-left)) !important;
+          left: max(10px, min(env(safe-area-inset-left), 16px)) !important;
           width: 148px !important;
           gap: 3px !important;
         }
-        #hud-vitals .class-line { font-size: 11px !important; gap: 5px !important; }
+        #hud-vitals .class-line { font-size: 11px !important; gap: 5px !important; line-height: 1.1 !important; }
+        #hud-vitals .statpoints-line,
         #hud-vitals .hp-wrap > div:first-child,
         #hud-vitals .mp-wrap > div:first-child,
         #hud-vitals .xp-wrap { display: none !important; }
@@ -103,13 +104,19 @@ export function createHud(container: HTMLElement): Hud {
         #hud-target .target-icon { width: 30px !important; height: 30px !important; }
         #hud-target .target-hint { display: none !important; }
         #hud-banner {
-          top: 50px !important;
-          padding: 6px 14px !important;
-          font-size: 12px !important;
+          top: max(10px, env(safe-area-inset-top)) !important;
+          padding: 5px 12px !important;
+          font-size: 11px !important;
           letter-spacing: 0.14em !important;
-          max-width: 88vw !important;
+          max-width: calc(100vw - 300px) !important;
           overflow: hidden !important;
           text-overflow: ellipsis !important;
+        }
+      }
+      @media (max-width: 960px) and (orientation: portrait), (pointer: coarse) and (orientation: portrait) {
+        #hud-banner {
+          top: calc(max(10px, env(safe-area-inset-top)) + 108px) !important;
+          max-width: 86vw !important;
         }
       }
       @media (max-width: 480px) {

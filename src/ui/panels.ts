@@ -136,6 +136,7 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
   container.appendChild(root);
 
   const open = { character: false, inventory: false };
+  let openedAt = 0;
 
   const STAT_LABEL: Record<keyof Stats, string> = { str: "STR", int: "INT", dex: "DEX", vit: "VIT" };
   const RARITY_BG: Record<string, string> = {
@@ -295,6 +296,7 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
   const closeAll = (e: Event) => {
     e.stopPropagation();
     if (e.type === "pointerdown") e.preventDefault();
+    if (performance.now() - openedAt < 280) return;
     open.character = false;
     open.inventory = false;
     setPanelDisplay();
@@ -326,9 +328,12 @@ export function createPanels(container: HTMLElement, actions: PanelActions): Pan
   return {
     toggle(name) {
       open[name] = !open[name];
-      if (open[name] && window.innerWidth <= 960) {
-        const other = name === "character" ? "inventory" : "character";
-        open[other] = false;
+      if (open[name]) {
+        openedAt = performance.now();
+        if (window.innerWidth <= 960) {
+          const other = name === "character" ? "inventory" : "character";
+          open[other] = false;
+        }
       }
       setPanelDisplay();
     },
