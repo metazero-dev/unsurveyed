@@ -28,6 +28,7 @@ export interface TorchRef {
   decay: number;
   flameCore: THREE.Mesh;
   flameOuter: THREE.Mesh;
+  glowSprite?: THREE.Sprite;
   baseIntensity: number;
   phase: number;
 }
@@ -42,6 +43,7 @@ export interface BuiltDungeon {
   rooms: RoomDef[];
   plan: DungeonPlan;
   props: PropRef[];
+  setActiveTorchLights(count: number): void;
   disposeOwned(): void;
 }
 
@@ -51,11 +53,60 @@ FLAME_CORE_GEO.scale(0.85, 1.55, 0.85);
 const FLAME_OUTER_GEO = new THREE.OctahedronGeometry(0.18, 1);
 FLAME_OUTER_GEO.scale(0.95, 1.8, 0.95);
 
-function cloneMesh(src: THREE.Mesh): THREE.Mesh {
-  const m = new THREE.Mesh(src.geometry, src.material);
-  m.castShadow = true;
-  m.receiveShadow = true;
-  return m;
+let sharedTorchGlowTex: THREE.CanvasTexture | null = null;
+function getTorchGlowTexture(): THREE.CanvasTexture {
+  if (sharedTorchGlowTex) return sharedTorchGlowTex;
+  const c = document.createElement("canvas");
+  c.width = 32;
+  c.height = 32;
+  const ctx = c.getContext("2d")!;
+  const grad = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+  grad.addColorStop(0, "rgba(255,245,210,1)");
+  grad.addColorStop(0.35, "rgba(255,165,70,0.62)");
+  grad.addColorStop(1, "rgba(255,100,20,0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 32, 32);
+  sharedTorchGlowTex = new THREE.CanvasTexture(c);
+  sharedTorchGlowTex.needsUpdate = true;
+  return sharedTorchGlowTex;
+}
+
+function convertSingleToLambert(
+  mat: THREE.Material,
+  cache: Map<THREE.Material, THREE.Material>,
+  ownedMats: THREE.Material[]
+): THREE.Material {
+  const cached = cache.get(mat);
+  if (cached) return cached;
+  if (!(mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) return mat;
+  const src = mat as THREE.MeshStandardMaterial;
+  const lambert = new THREE.MeshLambertMaterial({
+    color: src.color,
+    map: src.map,
+    emissive: src.emissive,
+    emissiveMap: src.emissiveMap,
+    emissiveIntensity: src.emissiveIntensity,
+    vertexColors: src.vertexColors,
+    side: src.side,
+    transparent: src.transparent,
+    opacity: src.opacity,
+    alphaTest: src.alphaTest,
+    flatShading: src.flatShading,
+  });
+  cache.set(mat, lambert);
+  ownedMats.push(lambert);
+  return lambert;
+}
+
+function convertToLambert(
+  mat: THREE.Material | THREE.Material[],
+  cache: Map<THREE.Material, THREE.Material>,
+  ownedMats: THREE.Material[]
+): THREE.Material | THREE.Material[] {
+  if (Array.isArray(mat)) {
+    return mat.map((m) => convertSingleToLambert(m, cache, ownedMats));
+  }
+  return convertSingleToLambert(mat, cache, ownedMats);
 }
 
 function findMesh(root: THREE.Object3D): THREE.Mesh | null {
@@ -64,18 +115,6 @@ function findMesh(root: THREE.Object3D): THREE.Mesh | null {
     if (!found && (node as THREE.Mesh).isMesh) found = node as THREE.Mesh;
   });
   return found;
-}
-
-function cloneScene(src: THREE.Object3D): THREE.Object3D {
-  const clone = src.clone(true);
-  clone.traverse((node) => {
-    const mesh = node as THREE.Mesh;
-    if (mesh.isMesh) {
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-    }
-  });
-  return clone;
 }
 
 function roomWorldBounds(plan: DungeonPlan, room: RoomDef) {
@@ -122,6 +161,7 @@ export function updateTorchFlicker(
     const nearFlame = !focusPos || dSq < flameCullSq;
     t.flameCore.visible = nearFlame;
     t.flameOuter.visible = nearFlame;
+    if (t.glowSprite) t.glowSprite.visible = nearFlame;
 
     let f = 1;
     if (nearFlame) {
@@ -130,6 +170,10 @@ export function updateTorchFlicker(
       t.flameCore.scale.set(0.95, fl.stretch, 0.95);
       t.flameOuter.scale.set(0.92 + 0.12 * f, fl.stretch * 1.06, 0.92 + 0.12 * f);
       t.flameOuter.rotation.y = time * 1.8 + t.phase;
+      if (t.glowSprite) {
+        const gs = 1.24 + 0.24 * f;
+        t.glowSprite.scale.set(gs, gs, 1);
+      }
     }
 
     if (lightPool && lightPool.length > 0) {
@@ -160,7 +204,8 @@ export function updateTorchFlicker(
 export async function buildDungeon(
   scene: THREE.Scene,
   plan: DungeonPlan,
-  theme?: FloorTheme
+  theme?: FloorTheme,
+  maxTorchLights = 5
 ): Promise<BuiltDungeon> {
   const bannerUrl = theme?.bannerAsset ?? "assets/kaykit/dungeon/banner_red.gltf.glb";
   const torchColor = theme?.torch.color ?? 0xff9a3e;
@@ -247,6 +292,27 @@ export async function buildDungeon(
   const props: PropRef[] = [];
   const ownedGeos: THREE.BufferGeometry[] = [];
   const ownedMats: THREE.Material[] = [];
+  const lambertCache = new Map<THREE.Material, THREE.Material>();
+
+  const cloneMesh = (src: THREE.Mesh, castShadow = true): THREE.Mesh => {
+    const m = new THREE.Mesh(src.geometry, convertToLambert(src.material, lambertCache, ownedMats));
+    m.castShadow = castShadow;
+    m.receiveShadow = true;
+    return m;
+  };
+
+  const cloneScene = (src: THREE.Object3D, castShadow = true): THREE.Object3D => {
+    const clone = src.clone(true);
+    clone.traverse((node) => {
+      const mesh = node as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.material = convertToLambert(mesh.material, lambertCache, ownedMats);
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = true;
+      }
+    });
+    return clone;
+  };
 
   const floorSrc = findMesh(floorGltf.scene)!;
   const wallSrc = findMesh(wallGltf.scene)!;
@@ -281,7 +347,7 @@ export async function buildDungeon(
   const tableMediumEmptySrc = tableMediumEmptyGltf.scene;
   const tableLongEmptySrc = tableLongEmptyGltf.scene;
 
-  // Shared per-floor flame materials (disposed on floor unload).
+  // Shared per-floor flame & additive halo materials (disposed on floor unload).
   const flameCoreMat = new THREE.MeshBasicMaterial({ color: flameCoreColor });
   const flameOuterMat = new THREE.MeshBasicMaterial({
     color: flameOuterColor,
@@ -290,14 +356,20 @@ export async function buildDungeon(
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  ownedMats.push(flameCoreMat, flameOuterMat);
+  const torchGlowMat = new THREE.SpriteMaterial({
+    map: getTorchGlowTexture(),
+    color: flameOuterColor,
+    transparent: true,
+    opacity: 0.42,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  ownedMats.push(flameCoreMat, flameOuterMat, torchGlowMat);
 
   // ---- Abyssal sub-floor below the sunken stairwell (1.012 XZ tile overlap seals all floor seams) ----
   const subFloorGeo = new THREE.PlaneGeometry(plan.gridW * TILE + 8, plan.gridH * TILE + 8);
-  const subFloorMat = new THREE.MeshStandardMaterial({
+  const subFloorMat = new THREE.MeshLambertMaterial({
     color: 0x07050c,
-    roughness: 0.98,
-    metalness: 0.05,
   });
   ownedGeos.push(subFloorGeo);
   ownedMats.push(subFloorMat);
@@ -306,6 +378,8 @@ export async function buildDungeon(
   subFloor.rotation.x = -Math.PI / 2;
   subFloor.position.y = -3.95;
   subFloor.receiveShadow = true;
+  subFloor.updateMatrix();
+  subFloor.matrixAutoUpdate = false;
   group.add(subFloor);
 
   // Identify the single tile in the stairs room where the real sunken downward staircase opens
@@ -330,7 +404,11 @@ export async function buildDungeon(
     }
   }
 
-  const floorInst = new THREE.InstancedMesh(floorSrc.geometry, floorSrc.material, floorCells.length);
+  const floorInst = new THREE.InstancedMesh(
+    floorSrc.geometry,
+    convertToLambert(floorSrc.material, lambertCache, ownedMats),
+    floorCells.length
+  );
   floorInst.name = "dungeon_floors";
   const m4 = new THREE.Matrix4();
   floorCells.forEach((cell, idx) => {
@@ -343,6 +421,8 @@ export async function buildDungeon(
   floorInst.receiveShadow = true;
   floorInst.frustumCulled = false;
   floorInst.computeBoundingSphere();
+  floorInst.updateMatrix();
+  floorInst.matrixAutoUpdate = false;
   group.add(floorInst);
 
   // ---- Walls around the walkable region (InstancedMesh) ----
@@ -370,7 +450,11 @@ export async function buildDungeon(
     if (isVoid(plan, cell.x - 1, cell.z)) addEdge(cell, "w");
   }
 
-  const wallInst = new THREE.InstancedMesh(wallSrc.geometry, wallSrc.material, wallEdges.length);
+  const wallInst = new THREE.InstancedMesh(
+    wallSrc.geometry,
+    convertToLambert(wallSrc.material, lambertCache, ownedMats),
+    wallEdges.length
+  );
   wallInst.name = "dungeon_walls";
   wallEdges.forEach((edge, idx) => {
     m4.makeRotationY(edge.rotY).setPosition(edge.x, 0, edge.z);
@@ -384,6 +468,8 @@ export async function buildDungeon(
   wallInst.receiveShadow = true;
   wallInst.frustumCulled = false;
   wallInst.computeBoundingSphere();
+  wallInst.updateMatrix();
+  wallInst.matrixAutoUpdate = false;
   group.add(wallInst);
 
   // ---- Big floor collider ----
@@ -408,7 +494,10 @@ export async function buildDungeon(
     flameCore.position.set(x + fx * 0.26, y + 0.42, z + fz * 0.26);
     const flameOuter = new THREE.Mesh(FLAME_OUTER_GEO, flameOuterMat);
     flameOuter.position.copy(flameCore.position);
-    group.add(flameCore, flameOuter);
+    const glowSprite = new THREE.Sprite(torchGlowMat);
+    glowSprite.position.copy(flameCore.position);
+    glowSprite.scale.set(1.35, 1.35, 1);
+    group.add(flameCore, flameOuter, glowSprite);
 
     torches.push({
       pos: new THREE.Vector3(x + fx * 0.65, y + 0.55, z + fz * 0.65),
@@ -417,6 +506,7 @@ export async function buildDungeon(
       decay: 1.7,
       flameCore,
       flameOuter,
+      glowSprite,
       baseIntensity: intensity,
       phase: Math.random() * Math.PI * 2,
     });
@@ -501,19 +591,19 @@ export async function buildDungeon(
     table.position.set(x, 0, z);
     table.rotation.y = rotY;
 
-    const candles = cloneScene(candleSrc);
+    const candles = cloneScene(candleSrc, false);
     candles.position.set(-0.42, 0.92, -0.15);
     candles.rotation.y = 0.4;
     candles.scale.setScalar(0.9);
     table.add(candles);
 
-    const coins = cloneScene(coinStackSrc);
+    const coins = cloneScene(coinStackSrc, false);
     coins.position.set(0.42, 0.92, 0.14);
     coins.rotation.y = -0.35;
     coins.scale.setScalar(0.85);
     table.add(coins);
 
-    const lockbox = cloneScene(chestSrc);
+    const lockbox = cloneScene(chestSrc, false);
     lockbox.position.set(0.05, 0.92, -0.18);
     lockbox.rotation.y = 0.22;
     lockbox.scale.setScalar(0.24);
@@ -546,10 +636,12 @@ export async function buildDungeon(
     isVoid(plan, tx + dx, tz - dz) &&
     isVoid(plan, tx - dx, tz + dz);
   const decorAt = (src: THREE.Object3D, x: number, z: number, rotY = 0, name = "prop_decor") => {
-    const m = src instanceof THREE.Mesh ? cloneMesh(src) : cloneScene(src);
+    const m = src instanceof THREE.Mesh ? cloneMesh(src, false) : cloneScene(src, false);
     m.name = name;
     m.position.set(x, 0, z);
     m.rotation.y = rotY;
+    m.updateMatrix();
+    m.matrixAutoUpdate = false;
     group.add(m);
   };
 
@@ -888,9 +980,11 @@ export async function buildDungeon(
       lowerDoorway.name = "dungeon_lower_doorway";
       lowerDoorway.position.set(stairTileW.x, -4.0, stairTileW.z - TILE / 2);
       lowerDoorway.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) {
-          o.castShadow = true;
-          o.receiveShadow = true;
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.material = convertToLambert(mesh.material, lambertCache, ownedMats);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
         }
       });
       group.add(lowerDoorway);
@@ -944,9 +1038,22 @@ export async function buildDungeon(
   const torchLightPool: THREE.PointLight[] = [];
   for (let i = 0; i < 8; i++) {
     const poolLight = new THREE.PointLight(torchColor, 0, torchDistance, 1.7);
-    group.add(poolLight);
     torchLightPool.push(poolLight);
   }
+
+  const setActiveTorchLights = (count: number) => {
+    const clamped = Math.max(0, Math.min(torchLightPool.length, count));
+    for (let i = 0; i < torchLightPool.length; i++) {
+      const light = torchLightPool[i];
+      if (i < clamped) {
+        if (light.parent !== group) group.add(light);
+      } else {
+        light.intensity = 0;
+        if (light.parent === group) group.remove(light);
+      }
+    }
+  };
+  setActiveTorchLights(maxTorchLights);
 
   const spawn = tileToWorld(plan, plan.spawn.x, plan.spawn.z);
   const stairsPos = tileToWorld(plan, plan.stairs.x, plan.stairs.z);
@@ -961,6 +1068,7 @@ export async function buildDungeon(
     rooms: plan.rooms,
     plan,
     props,
+    setActiveTorchLights,
     disposeOwned() {
       for (const g of ownedGeos) g.dispose();
       for (const m of ownedMats) m.dispose();

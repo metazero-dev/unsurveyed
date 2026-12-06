@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import RAPIER from "@dimforge/rapier3d-compat";
 import { loadGLTF, cloneActor, pruneWeaponSlots, attachWeaponTip } from "../assets/loader";
+import { createContactShadow } from "../vfx/contactShadow";
 import type { ClassDef } from "../rpg/classes";
 
 export const HERO_HEIGHT = 1.5;
@@ -87,12 +88,7 @@ export class Player {
     lantern.position.set(0, 1.9, 0);
     holder.add(lantern);
 
-    const shadowDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(0.52, 20),
-      new THREE.MeshBasicMaterial({ color: 0x05030a, transparent: true, opacity: 0.42, depthWrite: false })
-    );
-    shadowDisc.rotation.x = -Math.PI / 2;
-    shadowDisc.position.y = 0.02;
+    const shadowDisc = createContactShadow(0.62, 0.02);
     holder.add(shadowDisc);
 
     // Muzzle socket on the kept sword.

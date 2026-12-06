@@ -2,6 +2,7 @@
 // Pure three.js + AnimationMixer; game logic (damage, knockback) injected via callbacks.
 import * as THREE from "three";
 import { loadGLTF, cloneActor } from "../assets/loader";
+import { createContactShadow } from "../vfx/contactShadow";
 import type { ColliderBox } from "../dungeon/builder";
 
 export type EnemyKind =
@@ -463,6 +464,9 @@ export class Enemy {
     holder.add(root);
     holder.name = `enemy_${archetype.kind}`;
     holder.position.set(spawn.x, archetype.fly ? archetype.hoverHeight : 0, spawn.z);
+    const shadowY = archetype.fly ? -archetype.hoverHeight + 0.025 : 0.025;
+    const shadowR = Math.max(0.42, archetype.height * 0.36);
+    holder.add(createContactShadow(shadowR, shadowY));
     scene.add(holder);
 
     const mixer = new THREE.AnimationMixer(holder);

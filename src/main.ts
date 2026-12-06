@@ -256,12 +256,12 @@ async function boot(): Promise<void> {
 
   const dir = new THREE.DirectionalLight(0xb7c6f5, 1.55);
   dir.position.set(8, 16, 10);
-  dir.shadow.camera.left = -18;
-  dir.shadow.camera.right = 18;
-  dir.shadow.camera.top = 18;
-  dir.shadow.camera.bottom = -18;
+  dir.shadow.camera.left = -13;
+  dir.shadow.camera.right = 13;
+  dir.shadow.camera.top = 13;
+  dir.shadow.camera.bottom = -13;
   dir.shadow.camera.near = 1;
-  dir.shadow.camera.far = 45;
+  dir.shadow.camera.far = 38;
   dir.shadow.bias = -0.0005;
   dir.shadow.normalBias = 0.03;
   scene.add(dir);
@@ -283,7 +283,8 @@ async function boot(): Promise<void> {
   }
 
   let graphicsQuality: GraphicsQuality = savedQuality;
-  let maxTorchLights = 6;
+  let maxTorchLights = 5;
+  let activeDungeon: BuiltDungeon | null = null;
   let enemyCullDist = 36;
 
   function applyGraphicsQuality(q: GraphicsQuality): void {
@@ -294,7 +295,7 @@ async function boot(): Promise<void> {
       dpr = 1;
       renderer.shadowMap.enabled = false;
       dir.castShadow = false;
-      maxTorchLights = 4;
+      maxTorchLights = 3;
       enemyCullDist = 30;
     } else if (q === "medium") {
       dpr = Math.min(window.devicePixelRatio, 1.25);
@@ -302,7 +303,7 @@ async function boot(): Promise<void> {
       renderer.shadowMap.type = THREE.PCFShadowMap;
       dir.castShadow = true;
       shadowSize = 1024;
-      maxTorchLights = 6;
+      maxTorchLights = 5;
       enemyCullDist = 36;
     } else {
       dpr = Math.min(window.devicePixelRatio, 1.75);
@@ -313,6 +314,7 @@ async function boot(): Promise<void> {
       maxTorchLights = 8;
       enemyCullDist = 44;
     }
+    activeDungeon?.setActiveTorchLights(maxTorchLights);
     if (dir.shadow.mapSize.x !== shadowSize) {
       dir.shadow.mapSize.set(shadowSize, shadowSize);
       dir.shadow.map?.dispose();
@@ -961,6 +963,7 @@ async function boot(): Promise<void> {
       if (c) world.removeCollider(c, true);
     }
     fs.rapierColliders = [];
+    if (activeDungeon === fs.dungeon) activeDungeon = null;
     fs.dungeon.disposeOwned();
     scene.remove(fs.dungeon.group);
     fs.minimap.dispose();
@@ -1080,7 +1083,8 @@ async function boot(): Promise<void> {
 
     const isTown = floorId === 1 || floorId === 4;
     const plan = generateDungeon(theme.seed, isTown);
-    const dungeon = await buildDungeon(scene, plan, theme);
+    const dungeon = await buildDungeon(scene, plan, theme, maxTorchLights);
+    activeDungeon = dungeon;
     const minimap = createMinimap(root, plan);
     const portal = createPortal(scene, new THREE.Vector3(dungeon.stairsPos.x, 0, dungeon.stairsPos.z), theme.portal);
     const rapierColliders = makeColliders(dungeon);

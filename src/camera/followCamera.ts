@@ -29,7 +29,7 @@ export class FollowCamera {
   private shakeMag = 0;
 
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(54, aspect, 0.12, 120);
+    this.camera = new THREE.PerspectiveCamera(54, aspect, 0.12, 58);
     this.camera.position.set(0, 5, 12);
     this.camera.lookAt(0, 1, 0);
     this.setAspect(aspect);

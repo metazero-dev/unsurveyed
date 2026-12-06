@@ -3,6 +3,7 @@
 // game logic injected via callbacks.
 import * as THREE from "three";
 import { loadGLTF, cloneActor } from "../assets/loader";
+import { createContactShadow } from "../vfx/contactShadow";
 import type { ColliderBox } from "../dungeon/builder";
 
 export type BossVariant = "wyrm" | "sovereign";
@@ -185,6 +186,8 @@ export class Boss {
     holder.add(root);
     holder.name = variant === "sovereign" ? "boss_sovereign" : "boss_wyrm";
     holder.position.set(spawn.x, arch.flying ? 1.85 : 0, spawn.z);
+    const shadowY = arch.flying ? -1.85 + 0.03 : 0.03;
+    holder.add(createContactShadow(arch.height * 0.38, shadowY));
     // Boss aura light so Malakor / Ignis looks imposing in the arena
     const auraLight = new THREE.PointLight(
       variant === "sovereign" ? 0xa8143c : 0xff7b2e,
