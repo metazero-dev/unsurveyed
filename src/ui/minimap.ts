@@ -144,24 +144,38 @@ export function createMinimap(container: HTMLElement, plan: DungeonPlan): Minima
   let pulse = 0;
   let fullOpen = false;
   let lastState: MinimapState | null = null;
+  let lastDrawMs = 0;
+  let lastPlayerX = NaN;
+  let lastPlayerZ = NaN;
+  let lastExploredSize = -1;
+  let lastBountyKey = "";
 
-  function corridorVisible(corridor: DungeonPlan["corridors"][number], explored: Set<number>): boolean {
+  // Precompute adjacent room IDs per corridor once at floor load (eliminates triple nested loop every frame).
+  const corridorAdjRooms: number[][] = plan.corridors.map((corridor) => {
+    const adj = new Set<number>();
     for (let dz = 0; dz < corridor.h; dz++) {
       for (let dx = 0; dx < corridor.w; dx++) {
         const cx = corridor.x + dx;
         const cy = corridor.z + dz;
         for (const room of plan.rooms) {
           if (
-            explored.has(room.id) &&
             cx >= room.x - 1 &&
             cx < room.x + room.w + 1 &&
             cy >= room.z - 1 &&
             cy < room.z + room.h + 1
           ) {
-            return true;
+            adj.add(room.id);
           }
         }
       }
+    }
+    return [...adj];
+  });
+
+  function corridorVisible(corridorIdx: number, explored: Set<number>): boolean {
+    const adj = corridorAdjRooms[corridorIdx];
+    for (let i = 0; i < adj.length; i++) {
+      if (explored.has(adj[i])) return true;
     }
     return false;
   }
@@ -183,8 +197,9 @@ export function createMinimap(container: HTMLElement, plan: DungeonPlan): Minima
 
     // Explored corridors
     ctx.fillStyle = "rgba(154,124,84,0.48)";
-    for (const corridor of plan.corridors) {
-      if (!corridorVisible(corridor, state.explored)) continue;
+    for (let ci = 0; ci < plan.corridors.length; ci++) {
+      if (!corridorVisible(ci, state.explored)) continue;
+      const corridor = plan.corridors[ci];
       const p = toPx(minX + corridor.x * 4, minZ + corridor.z * 4);
       ctx.fillRect(p.x, p.y, corridor.w * 4 * scale, corridor.h * 4 * scale);
     }
@@ -285,7 +300,26 @@ export function createMinimap(container: HTMLElement, plan: DungeonPlan): Minima
     },
     update: (state) => {
       lastState = state;
-      pulse += 0.06;
+      const now = performance.now();
+      const bountyKey = state.bountyTarget
+        ? `${state.bountyTarget.x.toFixed(1)},${state.bountyTarget.z.toFixed(1)}`
+        : "";
+      const moved =
+        Math.abs(state.playerX - lastPlayerX) > 0.35 ||
+        Math.abs(state.playerZ - lastPlayerZ) > 0.35;
+      const changed =
+        state.explored.size !== lastExploredSize ||
+        bountyKey !== lastBountyKey ||
+        moved;
+      if (!changed && now - lastDrawMs < 66) return;
+
+      const elapsedMs = lastDrawMs > 0 ? Math.min(200, now - lastDrawMs) : 16.6;
+      pulse += elapsedMs * 0.0036;
+      lastDrawMs = now;
+      lastPlayerX = state.playerX;
+      lastPlayerZ = state.playerZ;
+      lastExploredSize = state.explored.size;
+      lastBountyKey = bountyKey;
 
       // Zoomed local minimap centered smoothly on the player
       const localSpanWorld = LOCAL_VIEW_TILES * 4;

@@ -1,8 +1,7 @@
-// Mobile & tablet touch controls overlay: ghosted analog joystick, collapsible drawer, contextual interact pill, and jump chip.
+// Mobile & tablet touch controls overlay: ghosted analog joystick, collapsible drawer, and contextual interact pill.
 
 export interface TouchControlsActions {
   onInteract: () => void;
-  onJump: () => void;
   onToggleInventory: () => void;
   onToggleCharacter: () => void;
   onToggleSkillbook: () => void;
@@ -110,6 +109,8 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
       joyY = -ky / maxTravel;
       joyMag = normMag;
     }
+    joyBase.style.borderColor =
+      joyMag >= 0.45 ? "rgba(255,222,148,0.85)" : "rgba(214,178,110,0.55)";
   }
 
   function resetStick(): void {
@@ -118,6 +119,7 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
     joyY = 0;
     joyMag = 0;
     joyBase.style.cssText = restingJoyCss;
+    joyBase.style.borderColor = "rgba(214,178,110,0.55)";
     joyKnob.style.transform = "translate(-50%,-50%)";
   }
 
@@ -155,18 +157,10 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
   joyZone.addEventListener("pointerup", endStick);
   joyZone.addEventListener("pointercancel", endStick);
 
-  // ---- Round Jump Button in Outer Right Thumb Arc ----
-  const jumpBtn = makeTouchBtn(
-    "JMP",
-    "position:fixed;right:calc(max(12px,min(env(safe-area-inset-right),18px)) + 124px);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 72px);width:42px;height:42px;padding:0;font-size:10px;font-weight:800;border-radius:50%;opacity:0.82;border-width:1.5px;border-color:rgba(180,146,86,0.65);z-index:2;",
-    actions.onJump
-  );
-  root.appendChild(jumpBtn);
-
   // ---- Contextual-Only Bottom-Center Interact Pill ----
   const interactBtn = makeTouchBtn(
     "Interact",
-    "display:none;position:fixed;left:50%;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 156px);transform:translateX(-50%);height:34px;max-width:min(280px,68vw);padding:0 14px;font-size:11px;border-radius:999px;border-color:#ffd24a;color:#fff2c6;background:rgba(92,62,22,0.92);box-shadow:0 0 14px rgba(255,208,90,0.42),0 4px 12px rgba(0,0,0,0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2;",
+    "display:none;position:fixed;left:50%;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 166px);transform:translateX(-50%);height:34px;max-width:min(280px,68vw);padding:0 14px;font-size:11px;border-radius:999px;border-color:#ffd24a;color:#fff2c6;background:rgba(92,62,22,0.92);box-shadow:0 0 14px rgba(255,208,90,0.42),0 4px 12px rgba(0,0,0,0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2;",
     actions.onInteract
   );
   root.appendChild(interactBtn);
@@ -258,7 +252,7 @@ export function createTouchControls(parent: HTMLElement, actions: TouchControlsA
         x: joyX,
         y: joyY,
         active: joyPointerId !== null && joyMag >= deadzone,
-        run: joyMag > 0.42,
+        run: joyMag >= 0.45,
       };
     },
     setVisible(visible) {

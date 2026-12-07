@@ -5,7 +5,34 @@ import {
   RARITY_COLORS,
   hasBeam,
   type LootItem,
+  type Rarity,
 } from "../rpg/loot";
+
+// Shared loot geometries & Lambert materials (hoisted once - zero per-drop allocation or shadow draw calls)
+const COIN_GEO = new THREE.CylinderGeometry(0.24, 0.24, 0.07, 14);
+const POTION_SPHERE_GEO = new THREE.SphereGeometry(0.17, 12, 10);
+const CORK_GEO = new THREE.CylinderGeometry(0.06, 0.06, 0.12, 8);
+const KEY_RING_GEO = new THREE.TorusGeometry(0.14, 0.045, 8, 16);
+const KEY_SHAFT_GEO = new THREE.CylinderGeometry(0.045, 0.045, 0.34, 8);
+const KEY_TOOTH1_GEO = new THREE.BoxGeometry(0.12, 0.05, 0.05);
+const KEY_TOOTH2_GEO = new THREE.BoxGeometry(0.1, 0.05, 0.05);
+const GEM_GEO = new THREE.OctahedronGeometry(0.28, 0);
+const BEAM_GEO = new THREE.CylinderGeometry(0.16, 0.34, 2.7, 10, 1, true);
+
+const GOLD_MAT = new THREE.MeshLambertMaterial({ color: 0xffd24a, emissive: 0x8a5a00 });
+const HP_POTION_MAT = new THREE.MeshLambertMaterial({ color: 0xff3b30, emissive: 0x7a0e08 });
+const MP_POTION_MAT = new THREE.MeshLambertMaterial({ color: 0x3b8cff, emissive: 0x0e3a7a });
+const CORK_MAT = new THREE.MeshLambertMaterial({ color: 0x9a6b3f });
+const GEM_MATS: Partial<Record<Rarity, THREE.MeshLambertMaterial>> = {};
+function getGemMat(rarity: Rarity): THREE.MeshLambertMaterial {
+  let m = GEM_MATS[rarity];
+  if (!m) {
+    const color = RARITY_COLORS[rarity];
+    m = new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.55 });
+    GEM_MATS[rarity] = m;
+  }
+  return m;
+}
 
 export class WorldLoot {
   readonly item: LootItem;
@@ -25,71 +52,29 @@ export class WorldLoot {
     this.phase = Math.random() * Math.PI * 2;
 
     if (item.kind === "gold") {
-      const coin = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.24, 0.24, 0.07, 18),
-        new THREE.MeshStandardMaterial({
-          color: 0xffd24a,
-          emissive: 0x8a5a00,
-          metalness: 0.9,
-          roughness: 0.25,
-        })
-      );
+      const coin = new THREE.Mesh(COIN_GEO, GOLD_MAT);
       coin.rotation.x = Math.PI / 2;
-      coin.castShadow = true;
       this.spinner.add(coin);
     } else if (item.kind === "potion_hp" || item.kind === "potion_mp") {
       const isHp = item.kind === "potion_hp";
-      const liquid = new THREE.Mesh(
-        new THREE.SphereGeometry(0.17, 14, 12),
-        new THREE.MeshStandardMaterial({
-          color: isHp ? 0xff3b30 : 0x3b8cff,
-          emissive: isHp ? 0x7a0e08 : 0x0e3a7a,
-          roughness: 0.15,
-          metalness: 0.1,
-        })
-      );
-      liquid.castShadow = true;
-      const cork = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.06, 0.12, 8),
-        new THREE.MeshStandardMaterial({ color: 0x9a6b3f, roughness: 0.9 })
-      );
+      const liquid = new THREE.Mesh(POTION_SPHERE_GEO, isHp ? HP_POTION_MAT : MP_POTION_MAT);
+      const cork = new THREE.Mesh(CORK_GEO, CORK_MAT);
       cork.position.y = 0.19;
       this.spinner.add(liquid, cork);
     } else if (item.kind === "key") {
-      // Crypt Key - glowing gold key with ring + shaft + teeth
-      const gold = new THREE.MeshStandardMaterial({
-        color: 0xffd24a,
-        emissive: 0x8a5a00,
-        metalness: 0.9,
-        roughness: 0.2,
-      });
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.045, 10, 18), gold);
+      const ring = new THREE.Mesh(KEY_RING_GEO, GOLD_MAT);
       ring.position.y = 0.18;
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.34, 8), gold);
+      const shaft = new THREE.Mesh(KEY_SHAFT_GEO, GOLD_MAT);
       shaft.position.y = -0.08;
-      const tooth1 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.05), gold);
+      const tooth1 = new THREE.Mesh(KEY_TOOTH1_GEO, GOLD_MAT);
       tooth1.position.set(0.07, -0.24, 0);
-      const tooth2 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.05), gold);
+      const tooth2 = new THREE.Mesh(KEY_TOOTH2_GEO, GOLD_MAT);
       tooth2.position.set(0.06, -0.15, 0);
       const key = new THREE.Group();
       key.add(ring, shaft, tooth1, tooth2);
-      key.castShadow = true;
-      key.traverse((n) => { if ((n as THREE.Mesh).isMesh) (n as THREE.Mesh).castShadow = true; });
       this.spinner.add(key);
     } else {
-      // gear - glowing octahedral gem tinted by rarity
-      const color = RARITY_COLORS[item.rarity];
-      const gem = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.28, 0),
-        new THREE.MeshStandardMaterial({
-          color,
-          emissive: color,
-          emissiveIntensity: 0.55,
-          roughness: 0.3,
-          metalness: 0.2,
-        })
-      );
-      gem.castShadow = true;
+      const gem = new THREE.Mesh(GEM_GEO, getGemMat(item.rarity));
       this.spinner.add(gem);
     }
 
@@ -99,7 +84,7 @@ export class WorldLoot {
     if (item.kind === "key" || item.kind === "weapon" || item.kind === "armor") {
       if (hasBeam(item.rarity)) {
         const beam = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.16, 0.34, 2.7, 10, 1, true),
+          BEAM_GEO,
           new THREE.MeshBasicMaterial({
             color: RARITY_COLORS[item.rarity],
             transparent: true,
@@ -127,14 +112,9 @@ export class WorldLoot {
   }
 
   dispose(): void {
-    this.group.traverse((node) => {
-      const mesh = node as THREE.Mesh;
-      if (mesh.isMesh) {
-        mesh.geometry.dispose();
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        for (const m of mats) m?.dispose();
-      }
-    });
+    if (this.beam) {
+      (this.beam.material as THREE.Material).dispose();
+    }
     this.group.parent?.remove(this.group);
   }
 }

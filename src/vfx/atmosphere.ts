@@ -27,11 +27,16 @@ export class DungeonAtmosphere {
   private readonly speeds: Float32Array;
   private readonly phases: Float32Array;
   private readonly count: number;
+  private activeCount: number;
+  private updateStride = 1;
+  private frameTick = 0;
+  private accumDt = 0;
   private readonly radius = 16;
   private readonly height = 4.6;
 
   constructor(scene: THREE.Scene, count = 220) {
     this.count = count;
+    this.activeCount = count;
     this.positions = new Float32Array(count * 3);
     this.speeds = new Float32Array(count);
     this.phases = new Float32Array(count);
@@ -69,15 +74,37 @@ export class DungeonAtmosphere {
     this.mat.color.setHex(hex);
   }
 
+  setQuality(q: "low" | "medium" | "high"): void {
+    if (q === "low") {
+      this.activeCount = Math.min(this.count, 65);
+      this.updateStride = 2;
+    } else if (q === "medium") {
+      this.activeCount = Math.min(this.count, 130);
+      this.updateStride = 1;
+    } else {
+      this.activeCount = this.count;
+      this.updateStride = 1;
+    }
+    this.geo.setDrawRange(0, this.activeCount);
+  }
+
   update(dt: number, time: number, centerX: number, centerZ: number): void {
+    this.accumDt += dt;
+    this.frameTick += 1;
+    if (this.updateStride > 1 && this.frameTick % this.updateStride !== 0) {
+      return;
+    }
+    const stepDt = this.accumDt;
+    this.accumDt = 0;
     const pos = this.positions;
     const r = this.radius;
     const h = this.height;
-    for (let i = 0; i < this.count; i++) {
+    const n = this.activeCount;
+    for (let i = 0; i < n; i++) {
       const idx = i * 3;
-      let x = pos[idx] + Math.sin(time * 0.7 + this.phases[i]) * dt * 0.22;
-      let y = pos[idx + 1] + this.speeds[i] * dt;
-      let z = pos[idx + 2] + Math.cos(time * 0.6 + this.phases[i]) * dt * 0.22;
+      let x = pos[idx] + Math.sin(time * 0.7 + this.phases[i]) * stepDt * 0.22;
+      let y = pos[idx + 1] + this.speeds[i] * stepDt;
+      let z = pos[idx + 2] + Math.cos(time * 0.6 + this.phases[i]) * stepDt * 0.22;
 
       if (y > h) y -= h - 0.2;
       if (x - centerX > r) x -= r * 2;

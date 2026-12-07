@@ -28,9 +28,19 @@ const PROJ_AURA_GEO = new THREE.SphereGeometry(0.17, 10, 8);
 const PROJ_TRAIL_GEO = new THREE.SphereGeometry(0.095, 8, 6);
 
 // ---------- Floating damage numbers (HTML) ----------
+const FLOAT_COLORS: Record<string, string> = {
+  melee: "#ffe9b0",
+  crit: "#ffb347",
+  bolt: "#d4b2ff",
+  heal: "#8dffa0",
+  player: "#ff7a6b",
+  info: "#f0e6d2",
+};
+
 export class FloatingNumbers {
   private container: HTMLDivElement;
   private items: { el: HTMLDivElement; world: THREE.Vector3; age: number; life: number }[] = [];
+  private pool: HTMLDivElement[] = [];
   private tmp = new THREE.Vector3();
 
   constructor(parent: HTMLElement) {
@@ -45,19 +55,19 @@ export class FloatingNumbers {
     text: string,
     kind: "melee" | "crit" | "bolt" | "heal" | "player" | "info"
   ): void {
-    const el = document.createElement("div");
+    let el = this.pool.pop();
+    if (!el) {
+      el = document.createElement("div");
+      el.style.cssText =
+        "position:absolute;left:0;top:0;font:700 18px/1.1 Georgia,serif;text-shadow:0 2px 3px #000,0 0 10px rgba(0,0,0,0.75);white-space:nowrap;letter-spacing:0.5px;will-change:transform,opacity;";
+      this.container.appendChild(el);
+    }
     el.textContent = text;
-    const colors: Record<string, string> = {
-      melee: "#ffe9b0",
-      crit: "#ffb347",
-      bolt: "#d4b2ff",
-      heal: "#8dffa0",
-      player: "#ff7a6b",
-      info: "#f0e6d2",
-    };
-    el.style.cssText = `position:absolute;left:0;top:0;transform:translate(-50%,-50%);font:700 18px/1.1 Georgia,serif;color:${colors[kind]};text-shadow:0 2px 3px #000,0 0 10px rgba(0,0,0,0.75);white-space:nowrap;letter-spacing:0.5px;`;
-    if (kind === "crit") el.style.fontSize = "25px";
-    this.container.appendChild(el);
+    el.style.color = FLOAT_COLORS[kind];
+    el.style.fontSize = kind === "crit" ? "25px" : "18px";
+    el.style.opacity = "1";
+    el.style.display = "block";
+    if (!el.parentNode) this.container.appendChild(el);
     this.items.push({
       el,
       world: new THREE.Vector3(worldPos.x, worldPos.y + 1.45, worldPos.z),
@@ -67,27 +77,36 @@ export class FloatingNumbers {
   }
 
   update(dt: number, camera: THREE.Camera): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       it.age += dt;
       if (it.age >= it.life) {
-        it.el.remove();
+        if (this.pool.length < 32) {
+          it.el.style.display = "none";
+          this.pool.push(it.el);
+        } else {
+          it.el.remove();
+        }
         this.items.splice(i, 1);
         continue;
       }
       const t = it.age / it.life;
       it.world.y += dt * 1.15;
       this.tmp.copy(it.world).project(camera);
-      const sx = (this.tmp.x * 0.5 + 0.5) * window.innerWidth;
-      const sy = (-this.tmp.y * 0.5 + 0.5) * window.innerHeight;
-      it.el.style.transform = `translate(-50%,-50%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) scale(${(1 + (1 - t) * 0.16).toFixed(2)})`;
+      const sx = (this.tmp.x * 0.5 + 0.5) * w;
+      const sy = (-this.tmp.y * 0.5 + 0.5) * h;
+      it.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%,-50%) scale(${(1 + (1 - t) * 0.16).toFixed(2)})`;
       it.el.style.opacity = `${(1 - t * t).toFixed(2)}`;
     }
   }
 
   dispose(): void {
     for (const it of this.items) it.el.remove();
+    for (const el of this.pool) el.remove();
     this.items = [];
+    this.pool = [];
     this.container.remove();
   }
 }
@@ -750,7 +769,6 @@ interface ImpactSlot {
   sparkMat: THREE.PointsMaterial;
   pos: Float32Array;
   vel: Float32Array;
-  light: THREE.PointLight;
   age: number;
   maxAge: number;
   active: boolean;
@@ -760,9 +778,13 @@ const IMPACT_RING_GEO = new THREE.RingGeometry(0.12, 0.28, 20);
 
 export class ImpactBurstVfx {
   private readonly slots: ImpactSlot[] = [];
+  private readonly flashLight: THREE.PointLight;
   private cursor = 0;
 
   constructor(scene: THREE.Scene, poolSize = 6) {
+    this.flashLight = new THREE.PointLight(0xffd27a, 0, 6, 2);
+    scene.add(this.flashLight);
+
     const count = 12;
     for (let s = 0; s < poolSize; s++) {
       const group = new THREE.Group();
@@ -790,8 +812,7 @@ export class ImpactBurstVfx {
         depthWrite: false,
       });
       const sparks = new THREE.Points(sparkGeo, sparkMat);
-      const light = new THREE.PointLight(0xffd27a, 0, 5, 2);
-      group.add(ring, sparks, light);
+      group.add(ring, sparks);
       scene.add(group);
       this.slots.push({
         group,
@@ -802,7 +823,6 @@ export class ImpactBurstVfx {
         sparkMat,
         pos,
         vel,
-        light,
         age: 0,
         maxAge: 0.28,
         active: false,
@@ -822,8 +842,9 @@ export class ImpactBurstVfx {
     slot.ringMat.color.setHex(color);
     slot.sparkMat.color.setHex(color);
     slot.sparkMat.size = crit ? 0.38 : 0.26;
-    slot.light.color.setHex(color);
-    slot.light.intensity = crit ? 14 : 7;
+    this.flashLight.position.set(x, y, z);
+    this.flashLight.color.setHex(color);
+    this.flashLight.intensity = Math.max(this.flashLight.intensity, crit ? 14 : 7);
 
     const count = slot.pos.length / 3;
     const boost = crit ? 1.55 : 1.0;
@@ -841,13 +862,17 @@ export class ImpactBurstVfx {
   }
 
   update(dt: number): void {
+    if (this.flashLight.intensity > 0.05) {
+      this.flashLight.intensity *= Math.max(0, 1 - dt * 12);
+    } else if (this.flashLight.intensity !== 0) {
+      this.flashLight.intensity = 0;
+    }
     for (const s of this.slots) {
       if (!s.active) continue;
       s.age += dt;
       const t = s.age / s.maxAge;
       if (t >= 1) {
         s.active = false;
-        s.light.intensity = 0;
         s.group.visible = false;
         continue;
       }
@@ -855,7 +880,6 @@ export class ImpactBurstVfx {
       s.ring.scale.setScalar(0.5 + ease * 2.6);
       s.ringMat.opacity = (1 - t) * 0.9;
       s.sparkMat.opacity = 1 - t;
-      s.light.intensity *= Math.max(0, 1 - dt * 10);
       const count = s.pos.length / 3;
       for (let i = 0; i < count; i++) {
         const idx = i * 3;
@@ -869,6 +893,7 @@ export class ImpactBurstVfx {
   }
 
   dispose(): void {
+    this.flashLight.removeFromParent();
     for (const s of this.slots) {
       s.ringMat.dispose();
       s.sparkGeo.dispose();

@@ -129,6 +129,8 @@ export class SanctuaryNpc {
   private readonly sporeBaseY: Float32Array | null;
   private elapsed = 0;
   private readonly labelEl: HTMLDivElement;
+  private labelVisible = true;
+  private lastLabelTransform = "";
   private readonly tmp = new THREE.Vector3();
 
   private constructor(
@@ -200,10 +202,6 @@ export class SanctuaryNpc {
     ring.position.y = 0.04;
     holder.add(ring);
 
-    const light = new THREE.PointLight(spec.glowColor, role === "mushroom_elder" ? 13 : 7, role === "mushroom_elder" ? 9.5 : 7.5, 1.7);
-    light.position.set(0, role === "mushroom_elder" ? 1.45 : 1.8, 0.45);
-    holder.add(light);
-
     let spores: THREE.Points | null = null;
     let sporeBaseY: Float32Array | null = null;
     if (role === "mushroom_elder") {
@@ -241,7 +239,7 @@ export class SanctuaryNpc {
 
     const labelEl = document.createElement("div");
     labelEl.style.cssText =
-      "position:fixed;left:0;top:0;transform:translate(-50%,-100%);padding:2px 8px;border-radius:4px;background:rgba(12,10,18,0.78);border:1px solid rgba(240,217,168,0.45);color:#f5e4b8;font:700 10px/1.2 system-ui,sans-serif;letter-spacing:0.1em;text-transform:uppercase;pointer-events:none;z-index:52;white-space:nowrap;";
+      "position:fixed;left:0;top:0;will-change:transform;padding:2px 8px;border-radius:4px;background:rgba(12,10,18,0.78);border:1px solid rgba(240,217,168,0.45);color:#f5e4b8;font:700 10px/1.2 system-ui,sans-serif;letter-spacing:0.1em;text-transform:uppercase;pointer-events:none;z-index:52;white-space:nowrap;";
     labelEl.textContent = `${spec.name} · ${spec.badge}`;
     uiRoot.appendChild(labelEl);
 
@@ -249,6 +247,19 @@ export class SanctuaryNpc {
   }
 
   update(dt: number, playerPos: THREE.Vector3, camera: THREE.Camera): void {
+    const dx = playerPos.x - this.pos.x;
+    const dz = playerPos.z - this.pos.z;
+    const dist = Math.hypot(dx, dz);
+    const nearRender = dist < 32;
+    this.mesh.visible = nearRender;
+    if (!nearRender) {
+      if (this.labelVisible) {
+        this.labelEl.style.display = "none";
+        this.labelVisible = false;
+      }
+      return;
+    }
+
     this.elapsed += dt;
     if (this.hasClip) {
       this.mixer.update(dt);
@@ -259,7 +270,7 @@ export class SanctuaryNpc {
       this.actorRoot.rotation.z = Math.sin(this.elapsed * 1.3) * 0.03;
     }
 
-    if (this.spores && this.sporeBaseY) {
+    if (this.spores && this.sporeBaseY && dist < 18) {
       this.spores.rotation.y += dt * 0.35;
       const posAttr = this.spores.geometry.getAttribute("position") as THREE.BufferAttribute;
       for (let i = 0; i < this.sporeBaseY.length; i++) {
@@ -269,9 +280,6 @@ export class SanctuaryNpc {
       posAttr.needsUpdate = true;
     }
     // Gently turn to face the player when nearby
-    const dx = playerPos.x - this.pos.x;
-    const dz = playerPos.z - this.pos.z;
-    const dist = Math.hypot(dx, dz);
     if (dist < 7 && dist > 0.1) {
       const targetYaw = Math.atan2(dx, dz);
       let diff = targetYaw - this.mesh.rotation.y;
@@ -281,19 +289,31 @@ export class SanctuaryNpc {
     }
 
     if (dist > 14) {
-      this.labelEl.style.display = "none";
+      if (this.labelVisible) {
+        this.labelEl.style.display = "none";
+        this.labelVisible = false;
+      }
       return;
     }
     this.tmp.set(this.pos.x, 1.95, this.pos.z).project(camera);
     if (this.tmp.z > 1) {
-      this.labelEl.style.display = "none";
+      if (this.labelVisible) {
+        this.labelEl.style.display = "none";
+        this.labelVisible = false;
+      }
       return;
     }
-    this.labelEl.style.display = "block";
+    if (!this.labelVisible) {
+      this.labelEl.style.display = "block";
+      this.labelVisible = true;
+    }
     const sx = (this.tmp.x * 0.5 + 0.5) * window.innerWidth;
     const sy = (-this.tmp.y * 0.5 + 0.5) * window.innerHeight;
-    this.labelEl.style.left = `${sx.toFixed(1)}px`;
-    this.labelEl.style.top = `${sy.toFixed(1)}px`;
+    const tr = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%,-100%)`;
+    if (tr !== this.lastLabelTransform) {
+      this.lastLabelTransform = tr;
+      this.labelEl.style.transform = tr;
+    }
   }
 
   dispose(): void {

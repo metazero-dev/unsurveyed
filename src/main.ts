@@ -283,9 +283,10 @@ async function boot(): Promise<void> {
   }
 
   let graphicsQuality: GraphicsQuality = savedQuality;
-  let maxTorchLights = 5;
+  let maxTorchLights = 4;
   let activeDungeon: BuiltDungeon | null = null;
-  let enemyCullDist = 36;
+  let enemyCullDist = 34;
+  let onQualityChanged: ((q: GraphicsQuality) => void) | null = null;
 
   function applyGraphicsQuality(q: GraphicsQuality): void {
     graphicsQuality = q;
@@ -295,26 +296,27 @@ async function boot(): Promise<void> {
       dpr = 1;
       renderer.shadowMap.enabled = false;
       dir.castShadow = false;
-      maxTorchLights = 3;
-      enemyCullDist = 30;
+      maxTorchLights = 2;
+      enemyCullDist = 26;
     } else if (q === "medium") {
       dpr = Math.min(window.devicePixelRatio, 1.25);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFShadowMap;
       dir.castShadow = true;
       shadowSize = 1024;
-      maxTorchLights = 5;
-      enemyCullDist = 36;
+      maxTorchLights = 4;
+      enemyCullDist = 34;
     } else {
       dpr = Math.min(window.devicePixelRatio, 1.75);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       dir.castShadow = true;
       shadowSize = 2048;
-      maxTorchLights = 8;
-      enemyCullDist = 44;
+      maxTorchLights = 6;
+      enemyCullDist = 42;
     }
     activeDungeon?.setActiveTorchLights(maxTorchLights);
+    onQualityChanged?.(q);
     if (dir.shadow.mapSize.x !== shadowSize) {
       dir.shadow.mapSize.set(shadowSize, shadowSize);
       dir.shadow.map?.dispose();
@@ -337,6 +339,8 @@ async function boot(): Promise<void> {
 
   const bgm = new BgmEngine();
   const atmosphere = new DungeonAtmosphere(scene, 220);
+  onQualityChanged = (q) => atmosphere.setQuality(q);
+  atmosphere.setQuality(graphicsQuality);
   const cursorAim = new CursorAim(scene);
   let lockedTargetId: string | null = null;
   const floats = new FloatingNumbers(root);
@@ -372,15 +376,25 @@ async function boot(): Promise<void> {
   root.appendChild(recallBarWrap);
 
   const hud: Hud = createHud(root);
-  const skillsHud: SkillsHud = createSkillsHud(root, (id) => {
-    if (mode !== "playing" || npcModal.isOpen() || skillbook.isOpen() || floorState?.minimap.isFullMapOpen()) return;
-    if (id === "melee") doPrimary();
-    else if (id === "cleave") doSkill1();
-    else if (id === "bolt") doSkill2();
-    else if (id === "heal") doSkill3();
-    else if (id === "dodge") doDodge();
-    else if (id === "potion") doPotion();
-    else if (id === "mana_potion") doManaPotion();
+  const skillsHud: SkillsHud = createSkillsHud(root, {
+    onActivate: (id) => {
+      if (mode !== "playing" || npcModal.isOpen() || skillbook.isOpen() || floorState?.minimap.isFullMapOpen()) return;
+      if (id === "melee") requestPrimary();
+      else if (id === "cleave") doSkill1();
+      else if (id === "bolt") doSkill2();
+      else if (id === "heal") doSkill3();
+      else if (id === "dodge") requestDodge();
+      else if (id === "potion") doPotion();
+      else if (id === "mana_potion") doManaPotion();
+    },
+    onHoldChange: (id, holding) => {
+      if (id === "melee") primaryBtnHeld = holding;
+    },
+    onDragCamera: (dx, dy) => {
+      if (mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen() && !floorState?.minimap.isFullMapOpen()) {
+        followCamera.orbit(dx, dy);
+      }
+    },
   });
 
   const panels: Panels = createPanels(root, {
@@ -518,9 +532,6 @@ async function boot(): Promise<void> {
     onInteract: () => {
       if (mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen()) interact();
     },
-    onJump: () => {
-      if (mode === "playing" && !npcModal.isOpen() && !skillbook.isOpen() && player?.jump()) sfx.play("dodge");
-    },
     onToggleInventory: () => {
       if (mode !== "playing" || npcModal.isOpen()) return;
       panels.toggle("inventory");
@@ -582,8 +593,13 @@ async function boot(): Promise<void> {
   let pendingZoneBanner = "";
   let transitioningFloor = false;
 
-  const keys = { forward: false, back: false, left: false, right: false, run: false };
+  const keys = { forward: false, back: false, left: false, right: false };
   const input: PlayerInput = { forward: false, back: false, left: false, right: false, run: false };
+  let primaryBtnHeld = false;
+  let primaryKeyHeld = false;
+  let bufferedDodgeT = 0;
+  let bufferedPrimaryT = 0;
+  const INPUT_BUFFER_SEC = 0.15;
 
   const runtimeErrors: string[] = [];
   window.addEventListener("error", (e) => runtimeErrors.push(e.message));
@@ -1705,6 +1721,25 @@ async function boot(): Promise<void> {
         if (dot >= 0.65) best = { x: b.pos.x, z: b.pos.z };
       }
     }
+    // Mobile soft auto-aim fallback: if no enemy is inside the forward cone, pick the nearest within 7m
+    if (!best && touchControls.enabled) {
+      let nearD = Math.min(maxAutoDist, 7.0);
+      for (const e of floorState.enemies) {
+        if (!e.alive) continue;
+        const d = Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z);
+        if (d <= nearD && d > 1e-4) {
+          nearD = d;
+          best = { x: e.pos.x, z: e.pos.z };
+        }
+      }
+      if (floorState.boss?.alive) {
+        const b = floorState.boss;
+        const d = Math.hypot(b.pos.x - player.pos.x, b.pos.z - player.pos.z);
+        if (d <= nearD + 0.8 && d > 1e-4) {
+          best = { x: b.pos.x, z: b.pos.z };
+        }
+      }
+    }
     return best;
   }
 
@@ -1891,11 +1926,13 @@ async function boot(): Promise<void> {
   }
 
   // ---- Skill Slot 1: Class-unique Primary Attack ----
-  function doPrimary(): void {
-    if (!combat || !player || !floorState || !currentClass || !activeSkills || playerDied) return;
+  function doPrimary(): boolean {
+    if (!combat || !player || !floorState || !currentClass || !activeSkills || playerDied || player.dodgeT > 0) {
+      return false;
+    }
     cancelRecall("RECALL INTERRUPTED");
     const sk = activeSkills.melee;
-    if (!combat.use("melee", sk.cooldown, sk.mpCost)) return;
+    if (!combat.use("melee", sk.cooldown, sk.mpCost)) return false;
     const mult = sk.dmgMult ?? 1.0;
 
     if (currentClass.id === "mage") {
@@ -1909,7 +1946,7 @@ async function boot(): Promise<void> {
       } else {
         firePlayerBolt(dir, 0xc77bff, 19, 0.85 * mult, false);
       }
-      return;
+      return true;
     }
 
     if (currentClass.id === "rogue") {
@@ -1932,7 +1969,7 @@ async function boot(): Promise<void> {
           piercing: false,
         });
       }
-      return;
+      return true;
     }
 
     // Knight Lv5: Holy Smite (delayed radiant sky-pillar at target!)
@@ -1958,7 +1995,7 @@ async function boot(): Promise<void> {
           hitRadiusAt(ix, iz, r, mult, true, false, 0xffe47a);
         },
       });
-      return;
+      return true;
     }
 
     // Barbarian Lv5: Sunder Wave (ground slam launches fiery piercing fissure!)
@@ -1969,7 +2006,7 @@ async function boot(): Promise<void> {
       sfx.play("slam");
       shockwave.fire(player.pos.x, player.pos.z, 2.2, 0xff6b3a);
       firePiercingBeam(dir, 8.5, mult, 0xff6b3a, false);
-      return;
+      return true;
     }
 
     // Knight & Barbarian default: Melee 3-hit combo with 3D Crescent SlashArc + Impact Sparks
@@ -2035,6 +2072,11 @@ async function boot(): Promise<void> {
         }
       }
     });
+    return true;
+  }
+
+  function requestPrimary(): void {
+    if (!doPrimary()) bufferedPrimaryT = INPUT_BUFFER_SEC;
   }
 
   // ---- Skill Slot 2: Class-unique AoE / Persistent Ground Zones ----
@@ -2400,15 +2442,25 @@ async function boot(): Promise<void> {
     }
   }
 
-  function doDodge(): void {
-    if (!combat || !player || player.isAirborne || playerDied || !combat.use("dodge")) return;
+  function doDodge(): boolean {
+    if (!combat || !player || playerDied || !combat.use("dodge")) return false;
+    cancelRecall("RECALL INTERRUPTED");
     let dx = 0;
     let dz = 0;
     const cy = followCamera.yawRad;
-    if (keys.forward) { dx -= Math.sin(cy); dz -= Math.cos(cy); }
-    if (keys.back) { dx += Math.sin(cy); dz += Math.cos(cy); }
-    if (keys.left) { dx -= Math.cos(cy); dz += Math.sin(cy); }
-    if (keys.right) { dx += Math.cos(cy); dz -= Math.sin(cy); }
+    const forwardX = -Math.sin(cy);
+    const forwardZ = -Math.cos(cy);
+    const rightX = Math.cos(cy);
+    const rightZ = -Math.sin(cy);
+    if (keys.forward) { dx += forwardX; dz += forwardZ; }
+    if (keys.back) { dx -= forwardX; dz -= forwardZ; }
+    if (keys.left) { dx -= rightX; dz -= rightZ; }
+    if (keys.right) { dx += rightX; dz += rightZ; }
+    const joy = touchControls.getMove();
+    if (joy.active) {
+      dx += rightX * joy.x + forwardX * joy.y;
+      dz += rightZ * joy.x + forwardZ * joy.y;
+    }
     const len = Math.hypot(dx, dz);
     if (len > 0.01) { dx /= len; dz /= len; }
     else { dx = Math.sin(player.yawRad); dz = Math.cos(player.yawRad); }
@@ -2417,6 +2469,11 @@ async function boot(): Promise<void> {
     combat.iframes = 0.44;
     dodgeSpark.fire(player.pos.x, 0.75, player.pos.z);
     sfx.play("dodge");
+    return true;
+  }
+
+  function requestDodge(): void {
+    if (!doDodge()) bufferedDodgeT = INPUT_BUFFER_SEC;
   }
 
   function doPotion(): void {
@@ -2716,7 +2773,7 @@ async function boot(): Promise<void> {
     }
   }
 
-  // ---- Input listeners (LMB & RMB reserved for camera orbit; skills on 1–4, Space = Jump / Continue Dialogue) ----
+  // ---- Input listeners (LMB & RMB reserved for camera orbit; skills on 1–4, Space = Continue Dialogue) ----
   window.addEventListener("keydown", (e) => {
     if (e.code === "Escape") {
       if (skillbook.isOpen()) {
@@ -2775,14 +2832,15 @@ async function boot(): Promise<void> {
       case "KeyA": case "ArrowLeft": keys.left = true; break;
       case "KeyD": case "ArrowRight": keys.right = true; break;
       case "ShiftLeft": case "ShiftRight":
-        keys.run = true;
-        doDodge();
+        if (!e.repeat) requestDodge();
         break;
       case "Space":
         e.preventDefault();
-        if (player?.jump()) sfx.play("dodge");
         break;
-      case "Digit1": case "KeyJ": doPrimary(); break;
+      case "Digit1": case "KeyJ":
+        primaryKeyHeld = true;
+        if (!e.repeat) requestPrimary();
+        break;
       case "Digit2": doSkill1(); break;
       case "Digit3": doSkill2(); break;
       case "Digit4": doSkill3(); break;
@@ -2801,7 +2859,7 @@ async function boot(): Promise<void> {
       case "KeyS": case "ArrowDown": keys.back = false; break;
       case "KeyA": case "ArrowLeft": keys.left = false; break;
       case "KeyD": case "ArrowRight": keys.right = false; break;
-      case "ShiftLeft": case "ShiftRight": keys.run = false; break;
+      case "Digit1": case "KeyJ": primaryKeyHeld = false; break;
     }
   });
 
@@ -2821,7 +2879,10 @@ async function boot(): Promise<void> {
     keys.back = false;
     keys.left = false;
     keys.right = false;
-    keys.run = false;
+    primaryBtnHeld = false;
+    primaryKeyHeld = false;
+    bufferedDodgeT = 0;
+    bufferedPrimaryT = 0;
     lmbDown = false;
     rmbDown = false;
     orbitingCamera = false;
@@ -3172,6 +3233,10 @@ async function boot(): Promise<void> {
   window.addEventListener("pointerdown", unlockAudioOnce, { capture: true });
   window.addEventListener("keydown", unlockAudioOnce, { capture: true });
 
+  let lastPromptVisible = false;
+  let lastPromptContent = "";
+  let lastBuffHtml = "";
+
   // ---- Main game loop ----
   function animate(now: number): void {
     requestAnimationFrame(animate);
@@ -3205,7 +3270,8 @@ async function boot(): Promise<void> {
         input.right = keys.right;
         input.analogX = joy.x;
         input.analogY = joy.y;
-        input.run = keys.run || joy.run;
+        const hasKeyMove = input.forward || input.back || input.left || input.right;
+        input.run = hasKeyMove || joy.run;
         if (recallChanneling) {
           if (input.forward || input.back || input.left || input.right || joy.active || playerDied) {
             cancelRecall("RECALL CANCELED");
@@ -3224,6 +3290,19 @@ async function boot(): Promise<void> {
         manaPotionCd = Math.max(0, manaPotionCd - rawDt);
         combat.update(dt);
         player.update(dt, input, followCamera.yawRad, combat.swiftnessT > 0 ? 1.45 : 1);
+        if (!playerDied) {
+          if (bufferedDodgeT > 0) {
+            bufferedDodgeT = Math.max(0, bufferedDodgeT - rawDt);
+            if (doDodge()) bufferedDodgeT = 0;
+          }
+          if (bufferedPrimaryT > 0) {
+            bufferedPrimaryT = Math.max(0, bufferedPrimaryT - rawDt);
+          }
+          const wantPrimary = primaryBtnHeld || primaryKeyHeld || bufferedPrimaryT > 0;
+          if (wantPrimary && !player.inCombatLock && player.dodgeT <= 0) {
+            if (doPrimary()) bufferedPrimaryT = 0;
+          }
+        }
       }
 
       _playerPosVec.copy(player.mesh.position);
@@ -3292,7 +3371,11 @@ async function boot(): Promise<void> {
         if (near || !e.alive) {
           if (!modalPaused) e.update(dt, enemyCtx, floorState.dungeon.colliders);
         }
-        e.updateHpBar(followCamera.camera);
+        if (near) {
+          e.updateHpBar(followCamera.camera);
+        } else {
+          e.hideHpBar();
+        }
         if (near && e.alive && e.state === "windup" && e.archetype.heavy) {
           activeTelegraph = {
             x: e.pos.x,
@@ -3479,67 +3562,72 @@ async function boot(): Promise<void> {
       const returnDist = floorState.returnPortalPos
         ? Math.hypot(floorState.returnPortalPos.x - _playerPosVec.x, floorState.returnPortalPos.z - _playerPosVec.z)
         : 999;
-      if (modalPaused) {
-        promptEl.style.display = "none";
-      } else if (npc && npcDist <= propDist) {
-        promptEl.style.display = "block";
-        const roleAction: Record<typeof npc.spec.role, string> = {
-          merchant: `Trade with ${npc.spec.name} (Bazaar)`,
-          blacksmith: `Temper Gear at ${npc.spec.name} (Forge)`,
-          guard: `Bounty Board - ${npc.spec.name}`,
-          innkeeper: `Rest & Quests - ${npc.spec.name}`,
-          lore: `Speak with ${npc.spec.name}`,
-          mushroom_elder: `Commune with ${npc.spec.name} (Hermit Quest)`,
-          ninja_hermit: `Speak with ${npc.spec.name} (Ninja Quest)`,
-          cactus_bandit: `Speak with ${npc.spec.name} (Bandit Quest)`,
-          chicken_knight: `Speak with ${npc.spec.name} (Hero Quest)`,
-        };
-        promptEl.textContent = `[F] ${roleAction[npc.spec.role]}`;
-      } else if (portalDist < 2.6) {
-        promptEl.style.display = "block";
-        if (floorState.floorId === MAX_FLOOR) {
-          promptEl.textContent = floorState.bossDefeated
-            ? "[F] Restore the Five Seals (Victory)"
-            : "LOCKED - Slay Malakor, the Hollow Sovereign";
-        } else if (floorState.floorId < maxFloorReached || isDescentReady(floorState.progression, floorState.bossDefeated)) {
-          promptEl.textContent = `[F] Descend to Floor ${floorState.floorId + 1}`;
-        } else {
-          promptEl.textContent = descentLockReason(floorState.progression, floorState.bossDefeated);
+      let nextPromptContent = "";
+      if (!modalPaused) {
+        if (npc && npcDist <= propDist) {
+          const roleAction: Record<typeof npc.spec.role, string> = {
+            merchant: `Trade with ${npc.spec.name} (Bazaar)`,
+            blacksmith: `Temper Gear at ${npc.spec.name} (Forge)`,
+            guard: `Bounty Board - ${npc.spec.name}`,
+            innkeeper: `Rest & Quests - ${npc.spec.name}`,
+            lore: `Speak with ${npc.spec.name}`,
+            mushroom_elder: `Commune with ${npc.spec.name} (Hermit Quest)`,
+            ninja_hermit: `Speak with ${npc.spec.name} (Ninja Quest)`,
+            cactus_bandit: `Speak with ${npc.spec.name} (Bandit Quest)`,
+            chicken_knight: `Speak with ${npc.spec.name} (Hero Quest)`,
+          };
+          nextPromptContent = `[F] ${roleAction[npc.spec.role]}`;
+        } else if (portalDist < 2.6) {
+          if (floorState.floorId === MAX_FLOOR) {
+            nextPromptContent = floorState.bossDefeated
+              ? "[F] Restore the Five Seals (Victory)"
+              : "LOCKED - Slay Malakor, the Hollow Sovereign";
+          } else if (floorState.floorId < maxFloorReached || isDescentReady(floorState.progression, floorState.bossDefeated)) {
+            nextPromptContent = `[F] Descend to Floor ${floorState.floorId + 1}`;
+          } else {
+            nextPromptContent = descentLockReason(floorState.progression, floorState.bossDefeated);
+          }
+        } else if (returnDist < 2.6 && floorState.floorId > 1) {
+          const dest = floorState.floorId - 1 === 1 ? "Lanternhearth (Floor 1)" : floorState.floorId - 1 === 4 ? "Deepwatch (Floor 4)" : `Floor ${floorState.floorId - 1}`;
+          nextPromptContent = `[F] Return Portal - Ascend to ${dest}`;
+        } else if (prop) {
+          nextPromptContent =
+            prop.kind === "shrine"
+              ? "[F] Activate Ancient Lantern Shrine (+25% DMG & Heal)"
+              : prop.kind === "chest"
+                ? "[F] Open Treasure Chest"
+                : `[F] Smash ${prop.kind}`;
         }
-      } else if (returnDist < 2.6 && floorState.floorId > 1) {
-        promptEl.style.display = "block";
-        const dest = floorState.floorId - 1 === 1 ? "Lanternhearth (Floor 1)" : floorState.floorId - 1 === 4 ? "Deepwatch (Floor 4)" : `Floor ${floorState.floorId - 1}`;
-        promptEl.textContent = `[F] Return Portal - Ascend to ${dest}`;
-      } else if (prop) {
-        promptEl.style.display = "block";
-        promptEl.textContent =
-          prop.kind === "shrine"
-            ? "[F] Activate Ancient Lantern Shrine (+25% DMG & Heal)"
-            : prop.kind === "chest"
-              ? "[F] Open Treasure Chest"
-              : `[F] Smash ${prop.kind}`;
-      } else {
-        promptEl.style.display = "none";
+      }
+      const showPrompt = nextPromptContent.length > 0;
+      if (showPrompt !== lastPromptVisible) {
+        lastPromptVisible = showPrompt;
+        promptEl.style.display = showPrompt ? "block" : "none";
+      }
+      if (showPrompt && nextPromptContent !== lastPromptContent) {
+        lastPromptContent = nextPromptContent;
+        promptEl.textContent = nextPromptContent;
       }
 
       // Live Combo Streak & Lantern Shrine Blessing HUD pill
-      const pills: string[] = [];
-      if (combat.comboCount >= 3) {
-        const bonus = combat.comboBonusPct > 0 ? ` (+${combat.comboBonusPct}% DMG)` : "";
-        pills.push(
-          `<span style="padding:3px 9px;border-radius:6px;background:rgba(120,42,18,0.88);border:1px solid #ff9b42;color:#ffe6b8;font-size:11px;font-weight:800;letter-spacing:0.08em;">${combat.comboCount}x COMBO${bonus}</span>`
-        );
+      let nextBuffHtml = "";
+      if (!modalPaused) {
+        if (combat.comboCount >= 3) {
+          const bonus = combat.comboBonusPct > 0 ? ` (+${combat.comboBonusPct}% DMG)` : "";
+          nextBuffHtml += `<span style="padding:3px 9px;border-radius:6px;background:rgba(120,42,18,0.88);border:1px solid #ff9b42;color:#ffe6b8;font-size:11px;font-weight:800;letter-spacing:0.08em;">${combat.comboCount}x COMBO${bonus}</span>`;
+        }
+        if (combat.shrineBlessingT > 0) {
+          nextBuffHtml += `<span style="padding:3px 9px;border-radius:6px;background:rgba(18,62,88,0.88);border:1px solid #7ce8ff;color:#d6f7ff;font-size:11px;font-weight:800;letter-spacing:0.08em;">✦ BLESSING ${Math.ceil(combat.shrineBlessingT)}s</span>`;
+        }
       }
-      if (combat.shrineBlessingT > 0) {
-        pills.push(
-          `<span style="padding:3px 9px;border-radius:6px;background:rgba(18,62,88,0.88);border:1px solid #7ce8ff;color:#d6f7ff;font-size:11px;font-weight:800;letter-spacing:0.08em;">✦ BLESSING ${Math.ceil(combat.shrineBlessingT)}s</span>`
-        );
-      }
-      if (pills.length > 0 && !modalPaused) {
-        buffPillEl.style.display = "flex";
-        buffPillEl.innerHTML = pills.join("");
-      } else {
-        buffPillEl.style.display = "none";
+      if (nextBuffHtml !== lastBuffHtml) {
+        lastBuffHtml = nextBuffHtml;
+        if (nextBuffHtml.length > 0) {
+          buffPillEl.style.display = "flex";
+          buffPillEl.innerHTML = nextBuffHtml;
+        } else {
+          buffPillEl.style.display = "none";
+        }
       }
 
       if (bossDeathTimer > 0) {

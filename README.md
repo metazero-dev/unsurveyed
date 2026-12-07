@@ -17,9 +17,10 @@ A single-player 3D stylized fantasy dungeon crawler built with Three.js, Rapier3
 | :--- | :--- |
 | `W A S D` or `LMB + RMB` | Move |
 | `Shift` | Dodge roll |
-| `Space` | Jump / Advance dialogue |
+| `Space` | Advance dialogue |
 | `Tab` | Lock / cycle target (`Esc` to clear) |
-| `1` – `4` | Class skills |
+| `1` / `J` | Primary attack (hold to repeat) |
+| `2` – `4` | Class skills |
 | `Q` / `R` | Use HP / MP potion |
 | `E` | Interact (NPCs, chests, shrines, stairs) |
 | `C` / `I` / `K` / `M` | Character / Inventory / Skill Book / Map |

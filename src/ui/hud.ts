@@ -188,42 +188,119 @@ export function createHud(container: HTMLElement): Hud {
 
   let bannerTimeout: ReturnType<typeof setTimeout> | null = null;
 
+  let prevClassName = "";
+  let prevLevel = -1;
+  let prevFloor = -1;
+  let prevGold = -1;
+  let prevHp = -1;
+  let prevMaxHp = -1;
+  let prevMp = -1;
+  let prevMaxMp = -1;
+  let prevXp = -1;
+  let prevXpNext = -1;
+  let prevStatPoints = -1;
+
+  let prevTargetVisible = false;
+  let prevTargetName = "";
+  let prevTargetIcon = "";
+  let prevTargetHp = -1;
+  let prevTargetMaxHp = -1;
+  let prevTargetBorder = "";
+  let prevTargetColor = "";
+  let prevTargetHint = "";
+
   return {
     update(d) {
-      className.textContent = d.className;
-      levelBadge.textContent = `Lv ${d.level}`;
-      floorBadge.textContent = `Floor ${d.floor}`;
-      goldText.textContent = `${d.gold}`;
-      hpFill.style.width = `${Math.max(0, Math.min(100, (d.hp / d.maxHp) * 100))}%`;
-      mpFill.style.width = `${Math.max(0, Math.min(100, (d.mp / d.maxMp) * 100))}%`;
-      xpFill.style.width = `${Math.max(0, Math.min(100, (d.xp / Math.max(1, d.xpNext)) * 100))}%`;
-      hpText.textContent = `${Math.ceil(d.hp)} / ${d.maxHp}`;
-      mpText.textContent = `${Math.floor(d.mp)} / ${d.maxMp}`;
-      xpText.textContent = `${d.xp} / ${d.xpNext}`;
-      if (d.statPoints > 0) {
-        statpointsLine.style.display = "block";
-        statpointsLine.textContent = `${d.statPoints} stat point${d.statPoints > 1 ? "s" : ""} - press C`;
-      } else {
-        statpointsLine.style.display = "none";
+      if (d.className !== prevClassName) {
+        prevClassName = d.className;
+        className.textContent = d.className;
+      }
+      if (d.level !== prevLevel) {
+        prevLevel = d.level;
+        levelBadge.textContent = `Lv ${d.level}`;
+      }
+      if (d.floor !== prevFloor) {
+        prevFloor = d.floor;
+        floorBadge.textContent = `Floor ${d.floor}`;
+      }
+      if (d.gold !== prevGold) {
+        prevGold = d.gold;
+        goldText.textContent = `${d.gold}`;
+      }
+      const hpCeil = Math.ceil(d.hp);
+      if (hpCeil !== prevHp || d.maxHp !== prevMaxHp) {
+        prevHp = hpCeil;
+        prevMaxHp = d.maxHp;
+        hpFill.style.width = `${Math.max(0, Math.min(100, (d.hp / d.maxHp) * 100)).toFixed(1)}%`;
+        hpText.textContent = `${hpCeil} / ${d.maxHp}`;
+      }
+      const mpFloor = Math.floor(d.mp);
+      if (mpFloor !== prevMp || d.maxMp !== prevMaxMp) {
+        prevMp = mpFloor;
+        prevMaxMp = d.maxMp;
+        mpFill.style.width = `${Math.max(0, Math.min(100, (d.mp / d.maxMp) * 100)).toFixed(1)}%`;
+        mpText.textContent = `${mpFloor} / ${d.maxMp}`;
+      }
+      if (d.xp !== prevXp || d.xpNext !== prevXpNext) {
+        prevXp = d.xp;
+        prevXpNext = d.xpNext;
+        xpFill.style.width = `${Math.max(0, Math.min(100, (d.xp / Math.max(1, d.xpNext)) * 100)).toFixed(1)}%`;
+        xpText.textContent = `${d.xp} / ${d.xpNext}`;
+      }
+      if (d.statPoints !== prevStatPoints) {
+        prevStatPoints = d.statPoints;
+        if (d.statPoints > 0) {
+          statpointsLine.style.display = "block";
+          statpointsLine.textContent = `${d.statPoints} stat point${d.statPoints > 1 ? "s" : ""} - press C`;
+        } else {
+          statpointsLine.style.display = "none";
+        }
       }
     },
     setTarget(target) {
       if (!target || target.hp <= 0) {
-        targetFrame.style.display = "none";
+        if (prevTargetVisible) {
+          prevTargetVisible = false;
+          targetFrame.style.display = "none";
+        }
         return;
       }
-      targetFrame.style.display = "flex";
-      targetFrame.style.borderColor = target.boss ? "#ff9d3b" : target.locked ? "#ffd24a" : "#6b5433";
-      if (targetIcon.getAttribute("src") !== target.icon) {
+      if (!prevTargetVisible) {
+        prevTargetVisible = true;
+        targetFrame.style.display = "flex";
+      }
+      const border = target.boss ? "#ff9d3b" : target.locked ? "#ffd24a" : "#6b5433";
+      if (border !== prevTargetBorder) {
+        prevTargetBorder = border;
+        targetFrame.style.borderColor = border;
+      }
+      if (prevTargetIcon !== target.icon) {
+        prevTargetIcon = target.icon;
         targetIcon.style.display = "block";
         targetIcon.src = target.icon;
       }
-      targetName.textContent = target.name;
-      targetName.style.color = target.boss ? "#ffcf7a" : "#f0d9a8";
-      targetHint.textContent = target.locked ? "[TAB] Next · [ESC] Clear" : "[TAB] Lock";
-      const pct = Math.max(0, Math.min(100, (target.hp / Math.max(1, target.maxHp)) * 100));
-      targetHpFill.style.width = `${pct}%`;
-      targetHpText.textContent = `${Math.ceil(target.hp)} / ${target.maxHp}`;
+      if (target.name !== prevTargetName) {
+        prevTargetName = target.name;
+        targetName.textContent = target.name;
+      }
+      const color = target.boss ? "#ffcf7a" : "#f0d9a8";
+      if (color !== prevTargetColor) {
+        prevTargetColor = color;
+        targetName.style.color = color;
+      }
+      const hint = target.locked ? "[TAB] Next · [ESC] Clear" : "[TAB] Lock";
+      if (hint !== prevTargetHint) {
+        prevTargetHint = hint;
+        targetHint.textContent = hint;
+      }
+      const hpCeil = Math.ceil(target.hp);
+      if (hpCeil !== prevTargetHp || target.maxHp !== prevTargetMaxHp) {
+        prevTargetHp = hpCeil;
+        prevTargetMaxHp = target.maxHp;
+        const pct = Math.max(0, Math.min(100, (target.hp / Math.max(1, target.maxHp)) * 100));
+        targetHpFill.style.width = `${pct.toFixed(1)}%`;
+        targetHpText.textContent = `${hpCeil} / ${target.maxHp}`;
+      }
     },
     setBannerText(text) {
       banner.textContent = text;

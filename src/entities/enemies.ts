@@ -409,6 +409,10 @@ export class Enemy {
   private currentAnimName: string | null = null;
   private removed = false;
   private materials: THREE.Material[] = [];
+  private animAccum = 0;
+  private hpBarVisible = false;
+  private lastHpTransform = "";
+  private lastHpScale = "";
 
   private constructor(id: number, archetype: EnemyArchetype, mesh: THREE.Group, mixer: THREE.AnimationMixer, actions: Record<string, THREE.AnimationAction>, hpBar: HTMLDivElement, hpFill: HTMLDivElement) {
     this.id = id;
@@ -482,7 +486,7 @@ export class Enemy {
     // HP bar (HTML, updated per frame).
     const hpBar = document.createElement("div");
     hpBar.style.cssText =
-      "position:fixed;left:0;top:0;width:56px;height:6px;border-radius:3px;background:rgba(10,8,14,0.75);border:1px solid rgba(0,0,0,0.6);pointer-events:none;z-index:55;transform:translate(-50%,-50%);display:none;";
+      "position:fixed;left:0;top:0;width:56px;height:6px;border-radius:3px;background:rgba(10,8,14,0.75);border:1px solid rgba(0,0,0,0.6);pointer-events:none;z-index:55;will-change:transform;display:none;";
     const hpFill = document.createElement("div");
     hpFill.style.cssText = `position:absolute;inset:1px;width:100%;border-radius:2px;background:linear-gradient(180deg,#ff8a5c,#e0442e);transform-origin:left center;`;
     hpBar.appendChild(hpFill);
@@ -561,7 +565,7 @@ export class Enemy {
       this.state = "death";
       this.deathT = 0;
       this.setAnim(this.archetype.deathClip, true);
-      this.hpBar.style.display = "none";
+      this.hideHpBar();
       return true;
     }
     return false;
@@ -570,8 +574,8 @@ export class Enemy {
   private flashMaterial(): void {
     for (const mat of this.materials) {
       const m = mat as THREE.MeshStandardMaterial;
-      if ("emissive" in m) {
-        m.emissive = new THREE.Color(0xffffff);
+      if (m.emissive) {
+        m.emissive.setHex(0xffffff);
         m.emissiveIntensity = 0.9;
       }
     }
@@ -580,8 +584,8 @@ export class Enemy {
   private restoreMaterial(): void {
     for (const mat of this.materials) {
       const m = mat as THREE.MeshStandardMaterial;
-      if ("emissive" in m) {
-        m.emissive = new THREE.Color(0x000000);
+      if (m.emissive) {
+        m.emissive.setHex(0x000000);
         m.emissiveIntensity = 1;
       }
     }
@@ -593,7 +597,17 @@ export class Enemy {
    */
   update(dt: number, ctx: EnemyHitContext, colliders: ColliderBox[]): void {
     if (this.removed) return;
-    this.mixer.update(dt);
+    const dist = Math.hypot(ctx.playerPos.x - this.mesh.position.x, ctx.playerPos.z - this.mesh.position.z);
+    if (this.alive && this.state === "idle" && dist > 18) {
+      this.animAccum += dt;
+      if (this.animAccum >= 0.05) {
+        this.mixer.update(this.animAccum);
+        this.animAccum = 0;
+      }
+    } else {
+      this.mixer.update(dt + this.animAccum);
+      this.animAccum = 0;
+    }
     this.stateT += dt;
 
     // Hit flash decay
@@ -611,8 +625,6 @@ export class Enemy {
       this.mesh.position.z += this.knockback.z * dt;
       this.knockback.multiplyScalar(Math.max(0, 1 - dt * 6));
     }
-
-    const dist = Math.hypot(ctx.playerPos.x - this.mesh.position.x, ctx.playerPos.z - this.mesh.position.z);
 
     if (!this.alive) {
       this.deathT += dt;
@@ -711,41 +723,44 @@ export class Enemy {
         break;
     }
 
-    // Resolve static dungeon colliders after movement so chasing/kiting never clips through walls.
-    const r = this.archetype.heavy ? 0.85 : 0.55;
-    for (const box of colliders) {
-      const boxMinX = box.position.x - box.halfExtents.x;
-      const boxMaxX = box.position.x + box.halfExtents.x;
-      const boxMinZ = box.position.z - box.halfExtents.z;
-      const boxMaxZ = box.position.z + box.halfExtents.z;
-      const boxMinY = box.position.y - box.halfExtents.y;
-      const boxMaxY = box.position.y + box.halfExtents.y;
-      if (
-        this.mesh.position.x + r > boxMinX &&
-        this.mesh.position.x - r < boxMaxX &&
-        this.mesh.position.z + r > boxMinZ &&
-        this.mesh.position.z - r < boxMaxZ &&
-        this.mesh.position.y < boxMaxY - 0.2 &&
-        this.mesh.position.y + 1.4 > boxMinY
-      ) {
-        // Push back toward the side the enemy came from (prevents tunneling through thin walls).
-        const penX = prevX <= box.position.x
-          ? (this.mesh.position.x + r) - boxMinX
-          : boxMaxX - (this.mesh.position.x - r);
-        const penZ = prevZ <= box.position.z
-          ? (this.mesh.position.z + r) - boxMinZ
-          : boxMaxZ - (this.mesh.position.z - r);
-        if (penX < penZ) {
-          this.mesh.position.x = prevX <= box.position.x ? boxMinX - r : boxMaxX + r;
-        } else {
-          this.mesh.position.z = prevZ <= box.position.z ? boxMinZ - r : boxMaxZ + r;
+    // Resolve static dungeon colliders only when the enemy actually moved.
+    if (this.mesh.position.x !== prevX || this.mesh.position.z !== prevZ) {
+      const r = this.archetype.heavy ? 0.85 : 0.55;
+      for (const box of colliders) {
+        const boxMinX = box.position.x - box.halfExtents.x;
+        const boxMaxX = box.position.x + box.halfExtents.x;
+        const boxMinZ = box.position.z - box.halfExtents.z;
+        const boxMaxZ = box.position.z + box.halfExtents.z;
+        const boxMinY = box.position.y - box.halfExtents.y;
+        const boxMaxY = box.position.y + box.halfExtents.y;
+        if (
+          this.mesh.position.x + r > boxMinX &&
+          this.mesh.position.x - r < boxMaxX &&
+          this.mesh.position.z + r > boxMinZ &&
+          this.mesh.position.z - r < boxMaxZ &&
+          this.mesh.position.y < boxMaxY - 0.2 &&
+          this.mesh.position.y + 1.4 > boxMinY
+        ) {
+          // Push back toward the side the enemy came from (prevents tunneling through thin walls).
+          const penX = prevX <= box.position.x
+            ? (this.mesh.position.x + r) - boxMinX
+            : boxMaxX - (this.mesh.position.x - r);
+          const penZ = prevZ <= box.position.z
+            ? (this.mesh.position.z + r) - boxMinZ
+            : boxMaxZ - (this.mesh.position.z - r);
+          if (penX < penZ) {
+            this.mesh.position.x = prevX <= box.position.x ? boxMinX - r : boxMaxX + r;
+          } else {
+            this.mesh.position.z = prevZ <= box.position.z ? boxMinZ - r : boxMaxZ + r;
+          }
         }
       }
     }
 
     // Flying bob
     if (this.archetype.fly && this.alive) {
-      this.mesh.position.y = this.archetype.hoverHeight + Math.sin(performance.now() / 380 + this.idlePhase) * 0.18;
+      this.idlePhase += dt * 2.6;
+      this.mesh.position.y = this.archetype.hoverHeight + Math.sin(this.idlePhase) * 0.18;
     }
   }
 
@@ -777,23 +792,41 @@ export class Enemy {
     }
   }
 
+  hideHpBar(): void {
+    if (this.hpBarVisible) {
+      this.hpBar.style.display = "none";
+      this.hpBarVisible = false;
+    }
+  }
+
   /** HTML HP bar projection - called per frame from main loop. */
   updateHpBar(camera: THREE.Camera): void {
     if (!this.alive || this.hp >= this.maxHp) {
-      this.hpBar.style.display = "none";
+      this.hideHpBar();
       return;
     }
     _tmp.copy(this.mesh.position).setY(this.mesh.position.y + (this.archetype.fly ? this.archetype.hoverHeight + 1.1 : 1.75));
     _tmp.project(camera);
     if (_tmp.z > 1) {
-      this.hpBar.style.display = "none";
+      this.hideHpBar();
       return;
     }
     const sx = (_tmp.x * 0.5 + 0.5) * window.innerWidth;
     const sy = (-_tmp.y * 0.5 + 0.5) * window.innerHeight;
-    this.hpBar.style.display = "block";
-    this.hpBar.style.transform = `translate(-50%,-50%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
-    this.hpFill.style.transform = `scaleX(${Math.max(0, this.hp / this.maxHp).toFixed(3)})`;
+    if (!this.hpBarVisible) {
+      this.hpBar.style.display = "block";
+      this.hpBarVisible = true;
+    }
+    const tr = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%,-50%)`;
+    if (tr !== this.lastHpTransform) {
+      this.lastHpTransform = tr;
+      this.hpBar.style.transform = tr;
+    }
+    const sc = `scaleX(${Math.max(0, this.hp / this.maxHp).toFixed(3)})`;
+    if (sc !== this.lastHpScale) {
+      this.lastHpScale = sc;
+      this.hpFill.style.transform = sc;
+    }
   }
 
   /** Remove from scene and dispose. */

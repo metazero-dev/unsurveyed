@@ -129,17 +129,9 @@ function isVoid(plan: DungeonPlan, tx: number, tz: number): boolean {
   return tx < 0 || tz < 0 || tx >= plan.gridW || tz >= plan.gridH || !plan.walkable[tz][tx];
 }
 
-const _torchCandidates: Array<{ torch: TorchRef; dSq: number; flicker: number }> = [];
-
-function computeFlameFlicker(phase: number, time: number): { f: number; stretch: number } {
-  const n =
-    Math.sin(time * 6.7 + phase) * 0.5 +
-    Math.sin(time * 14.3 + phase * 1.7) * 0.3 +
-    Math.sin(time * 2.4 + phase * 0.6) * 0.2;
-  const f = 0.84 + 0.16 * (n * 0.5 + 0.5);
-  const stretch = 0.88 + 0.24 * (n * 0.5 + 0.5);
-  return { f, stretch };
-}
+const _topTorch: TorchRef[] = [];
+const _topDSq: number[] = [];
+const _topFlicker: number[] = [];
 
 export function updateTorchFlicker(
   torches: TorchRef[],
@@ -148,10 +140,13 @@ export function updateTorchFlicker(
   lightPool?: THREE.PointLight[],
   maxLights?: number
 ): void {
-  const flameCullSq = 42 * 42;
-  _torchCandidates.length = 0;
+  const flameCullSq = 30 * 30;
+  const hasPool = !!(lightPool && lightPool.length > 0);
+  const limit = hasPool ? Math.min(maxLights ?? lightPool!.length, lightPool!.length, torches.length) : 0;
+  let topCount = 0;
 
-  for (const t of torches) {
+  for (let idx = 0; idx < torches.length; idx++) {
+    const t = torches[idx];
     let dSq = 0;
     if (focusPos) {
       const dx = t.pos.x - focusPos.x;
@@ -165,10 +160,15 @@ export function updateTorchFlicker(
 
     let f = 1;
     if (nearFlame) {
-      const fl = computeFlameFlicker(t.phase, time);
-      f = fl.f;
-      t.flameCore.scale.set(0.95, fl.stretch, 0.95);
-      t.flameOuter.scale.set(0.92 + 0.12 * f, fl.stretch * 1.06, 0.92 + 0.12 * f);
+      const n =
+        Math.sin(time * 6.7 + t.phase) * 0.5 +
+        Math.sin(time * 14.3 + t.phase * 1.7) * 0.3 +
+        Math.sin(time * 2.4 + t.phase * 0.6) * 0.2;
+      const norm = n * 0.5 + 0.5;
+      f = 0.84 + 0.16 * norm;
+      const stretch = 0.88 + 0.24 * norm;
+      t.flameCore.scale.set(0.95, stretch, 0.95);
+      t.flameOuter.scale.set(0.92 + 0.12 * f, stretch * 1.06, 0.92 + 0.12 * f);
       t.flameOuter.rotation.y = time * 1.8 + t.phase;
       if (t.glowSprite) {
         const gs = 1.24 + 0.24 * f;
@@ -176,27 +176,35 @@ export function updateTorchFlicker(
       }
     }
 
-    if (lightPool && lightPool.length > 0) {
-      _torchCandidates.push({ torch: t, dSq, flicker: f });
+    if (limit > 0) {
+      if (topCount < limit || dSq < _topDSq[topCount - 1]) {
+        let ins = topCount < limit ? topCount : limit - 1;
+        if (topCount < limit) topCount++;
+        while (ins > 0 && dSq < _topDSq[ins - 1]) {
+          _topTorch[ins] = _topTorch[ins - 1];
+          _topDSq[ins] = _topDSq[ins - 1];
+          _topFlicker[ins] = _topFlicker[ins - 1];
+          ins--;
+        }
+        _topTorch[ins] = t;
+        _topDSq[ins] = dSq;
+        _topFlicker[ins] = f;
+      }
     }
   }
 
-  if (lightPool && lightPool.length > 0) {
-    if (focusPos && _torchCandidates.length > 1) {
-      _torchCandidates.sort((a, b) => a.dSq - b.dSq);
+  if (hasPool) {
+    for (let i = 0; i < topCount; i++) {
+      const c = _topTorch[i];
+      const light = lightPool![i];
+      light.position.copy(c.pos);
+      light.color.setHex(c.color);
+      light.distance = c.distance;
+      light.decay = c.decay;
+      light.intensity = c.baseIntensity * _topFlicker[i];
     }
-    const limit = Math.min(maxLights ?? lightPool.length, lightPool.length, _torchCandidates.length);
-    for (let i = 0; i < limit; i++) {
-      const c = _torchCandidates[i];
-      const light = lightPool[i];
-      light.position.copy(c.torch.pos);
-      light.color.setHex(c.torch.color);
-      light.distance = c.torch.distance;
-      light.decay = c.torch.decay;
-      light.intensity = c.torch.baseIntensity * c.flicker;
-    }
-    for (let i = limit; i < lightPool.length; i++) {
-      lightPool[i].intensity = 0;
+    for (let i = topCount; i < lightPool!.length; i++) {
+      lightPool![i].intensity = 0;
     }
   }
 }
@@ -293,6 +301,13 @@ export async function buildDungeon(
   const ownedGeos: THREE.BufferGeometry[] = [];
   const ownedMats: THREE.Material[] = [];
   const lambertCache = new Map<THREE.Material, THREE.Material>();
+
+  const freezeStatic = (obj: THREE.Object3D): void => {
+    obj.traverse((node) => {
+      node.updateMatrix();
+      node.matrixAutoUpdate = false;
+    });
+  };
 
   const cloneMesh = (src: THREE.Mesh, castShadow = true): THREE.Mesh => {
     const m = new THREE.Mesh(src.geometry, convertToLambert(src.material, lambertCache, ownedMats));
@@ -485,6 +500,7 @@ export async function buildDungeon(
     torch.receiveShadow = false;
     torch.position.set(x, y, z);
     torch.rotation.y = rotY;
+    freezeStatic(torch);
     group.add(torch);
 
     // Offset flame & point light slightly off the wall in the torch's forward (+Z local) direction
@@ -525,6 +541,7 @@ export async function buildDungeon(
     const banner = cloneMesh(bannerSrc);
     banner.castShadow = false;
     banner.position.set(bounds.centerX, 0, bounds.minZ + 0.35);
+    freezeStatic(banner);
     group.add(banner);
   };
 
@@ -547,11 +564,17 @@ export async function buildDungeon(
   };
 
   // ---- Props per room type ----
+  const brazierPedGeo = new THREE.CylinderGeometry(0.28, 0.38, 0.88, 8);
+  const brazierPedMat = new THREE.MeshLambertMaterial({ color: 0x3a3d4a });
+  ownedGeos.push(brazierPedGeo);
+  ownedMats.push(brazierPedMat);
+
   const pillarAt = (x: number, z: number, rotY = 0) => {
     const pillar = cloneMesh(pillarSrc);
     pillar.name = "prop_pillar";
     pillar.position.set(x, 0, z);
     pillar.rotation.y = rotY;
+    freezeStatic(pillar);
     group.add(pillar);
     colliders.push({ position: { x, y: 2, z }, halfExtents: { x: 0.72, y: 2, z: 0.72 } });
   };
@@ -609,6 +632,7 @@ export async function buildDungeon(
     lockbox.scale.setScalar(0.24);
     table.add(lockbox);
 
+    freezeStatic(table);
     group.add(table);
     const halfX = Math.abs(Math.sin(rotY)) > 0.5 ? 1.15 : 0.75;
     const halfZ = Math.abs(Math.sin(rotY)) > 0.5 ? 0.75 : 1.15;
@@ -619,6 +643,7 @@ export async function buildDungeon(
     shelf.name = "prop_shelf";
     shelf.position.set(x, 0, z);
     shelf.rotation.y = rotY;
+    freezeStatic(shelf);
     group.add(shelf);
     colliders.push({ position: { x, y: 1.1, z }, halfExtents: { x: 0.7, y: 1.1, z: 0.45 } });
   };
@@ -627,6 +652,7 @@ export async function buildDungeon(
     keg.name = "prop_keg";
     keg.position.set(x, 0, z);
     keg.rotation.y = rotY ?? Math.random() * Math.PI * 2;
+    freezeStatic(keg);
     group.add(keg);
     colliders.push({ position: { x, y: 0.8, z }, halfExtents: { x: 0.65, y: 0.8, z: 0.65 } });
   };
@@ -658,15 +684,12 @@ export async function buildDungeon(
     addBanner(room, bounds);
 
     const addStandingBrazier = (bx: number, bz: number, lightPower = 0.72) => {
-      const pedGeo = new THREE.CylinderGeometry(0.28, 0.38, 0.88, 8);
-      const pedMat = new THREE.MeshStandardMaterial({ color: 0x3a3d4a, roughness: 0.85, metalness: 0.1 });
-      ownedGeos.push(pedGeo);
-      ownedMats.push(pedMat);
-      const pedestal = new THREE.Mesh(pedGeo, pedMat);
+      const pedestal = new THREE.Mesh(brazierPedGeo, brazierPedMat);
       pedestal.name = "prop_brazier_pedestal";
       pedestal.position.set(bx, 0.44, bz);
       pedestal.castShadow = true;
       pedestal.receiveShadow = true;
+      freezeStatic(pedestal);
       group.add(pedestal);
       colliders.push({ position: { x: bx, y: 0.75, z: bz }, halfExtents: { x: 0.42, y: 0.75, z: 0.42 } });
 
@@ -674,6 +697,7 @@ export async function buildDungeon(
       brazier.name = "prop_brazier";
       brazier.position.set(bx, 1.35, bz);
       brazier.scale.setScalar(1.2);
+      freezeStatic(brazier);
       group.add(brazier);
       const core = new THREE.Mesh(FLAME_CORE_GEO, flameCoreMat);
       core.position.set(bx, 1.88, bz);
@@ -710,6 +734,7 @@ export async function buildDungeon(
       m.position.set(x, 0, z);
       m.rotation.y = rotY;
       if (scale !== 1) m.scale.setScalar(scale);
+      freezeStatic(m);
       group.add(m);
       colliders.push({ position: { x, y: hy, z }, halfExtents: { x: hx, y: hy, z: hz } });
     };
@@ -728,6 +753,7 @@ export async function buildDungeon(
       else if (side === "S") { b.position.set(wpos.x, 0, wpos.z + 1.65); b.rotation.y = Math.PI; }
       else if (side === "W") { b.position.set(wpos.x - 1.65, 0, wpos.z); b.rotation.y = Math.PI / 2; }
       else { b.position.set(wpos.x + 1.65, 0, wpos.z); b.rotation.y = -Math.PI / 2; }
+      freezeStatic(b);
       group.add(b);
     };
 
@@ -746,6 +772,7 @@ export async function buildDungeon(
       else if (side === "S") { t.position.set(wpos.x, 2.05, wpos.z + 1.56); t.rotation.y = Math.PI; }
       else if (side === "W") { t.position.set(wpos.x - 1.56, 2.05, wpos.z); t.rotation.y = Math.PI / 2; }
       else { t.position.set(wpos.x + 1.56, 2.05, wpos.z); t.rotation.y = -Math.PI / 2; }
+      freezeStatic(t);
       group.add(t);
     };
 
@@ -761,11 +788,12 @@ export async function buildDungeon(
         dais.name = "prop_hearth_dais";
         dais.position.set(hearthX, -0.35, hearthZ);
         dais.scale.set(0.56, 0.3, 0.56);
+        freezeStatic(dais);
         group.add(dais);
         colliders.push({ position: { x: hearthX, y: 0.5, z: hearthZ }, halfExtents: { x: 1.1, y: 0.5, z: 1.1 } });
 
         const bowlGeo = new THREE.CylinderGeometry(0.64, 0.44, 0.34, 8);
-        const bowlMat = new THREE.MeshStandardMaterial({ color: 0x2a2430, roughness: 0.65, metalness: 0.45 });
+        const bowlMat = new THREE.MeshLambertMaterial({ color: 0x2a2430 });
         const emberGeo = new THREE.CylinderGeometry(0.52, 0.48, 0.08, 8);
         const emberMat = new THREE.MeshBasicMaterial({ color: flameOuterColor });
         ownedGeos.push(bowlGeo, emberGeo);
@@ -774,8 +802,10 @@ export async function buildDungeon(
         bowl.position.set(hearthX, 0.42, hearthZ);
         bowl.castShadow = true;
         bowl.receiveShadow = true;
+        freezeStatic(bowl);
         const embers = new THREE.Mesh(emberGeo, emberMat);
         embers.position.set(hearthX, 0.57, hearthZ);
+        freezeStatic(embers);
         group.add(bowl, embers);
 
         const hearthRingGeo = new THREE.RingGeometry(1.3, 1.68, 36);
@@ -791,6 +821,7 @@ export async function buildDungeon(
         const hearthRing = new THREE.Mesh(hearthRingGeo, hearthRingMat);
         hearthRing.rotation.x = -Math.PI / 2;
         hearthRing.position.set(hearthX, 0.025, hearthZ);
+        freezeStatic(hearthRing);
         group.add(hearthRing);
 
         const hearthCore = new THREE.Mesh(FLAME_CORE_GEO, flameCoreMat);
@@ -870,10 +901,12 @@ export async function buildDungeon(
       const coins = cloneScene(coinStackSrc);
       coins.name = "prop_bazaar_coins";
       coins.position.set(bounds.minX + 4.15, 0.92, bounds.minZ + 2.4);
+      freezeStatic(coins);
       group.add(coins);
       const bazaarCandles = cloneScene(candleSrc);
       bazaarCandles.name = "prop_bazaar_candles";
       bazaarCandles.position.set(bounds.minX + 5.05, 0.92, bounds.minZ + 2.2);
+      freezeStatic(bazaarCandles);
       group.add(bazaarCandles);
       addSolidProp(chestGoldSrc, bounds.minX + 1.8, bounds.minZ + 1.8, Math.PI / 4, 0.7, 0.6, 0.6, "prop_bazaar_chest");
       addSolidProp(boxStackedSrc, bounds.minX + 1.8, bounds.maxZ - 2.0, 0.2, 0.85, 0.9, 0.85, "prop_bazaar_boxes");
@@ -918,6 +951,7 @@ export async function buildDungeon(
           const rx = bounds.maxX - 2.15;
           const rz = bounds.maxZ - 2.15;
           rubbleGroup.position.set(rx, 0.08, rz);
+          freezeStatic(rubbleGroup);
           group.add(rubbleGroup);
           colliders.push({ position: { x: rx, y: 0.95, z: rz }, halfExtents: { x: 0.9, y: 0.95, z: 0.8 } });
         }
@@ -947,9 +981,19 @@ export async function buildDungeon(
       ownedMats.push(orbMat);
       const orb = new THREE.Mesh(orbGeo, orbMat);
       orb.position.set(0, 1.05, 0);
-      const sLight = new THREE.PointLight(0x7ce8ff, 12, 9, 1.8);
-      sLight.position.set(0, 1.3, 0);
-      shrineGroup.add(ped, orb, sLight);
+      const shrineGlowMat = new THREE.SpriteMaterial({
+        map: getTorchGlowTexture(),
+        color: 0x7ce8ff,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      ownedMats.push(shrineGlowMat);
+      const shrineGlow = new THREE.Sprite(shrineGlowMat);
+      shrineGlow.position.set(0, 1.1, 0);
+      shrineGlow.scale.set(1.8, 1.8, 1);
+      shrineGroup.add(ped, orb, shrineGlow);
       group.add(shrineGroup);
       colliders.push({ position: { x: bounds.centerX, y: 0.6, z: bounds.centerZ }, halfExtents: { x: 0.65, y: 0.6, z: 0.65 } });
       props.push({
@@ -973,6 +1017,7 @@ export async function buildDungeon(
       const centerX = (sb.min.x + sb.max.x) * 0.5;
       stairs.position.x += stairTileW.x - centerX;
       stairs.position.z += stairTileW.z + TILE / 2 - sb.max.z;
+      freezeStatic(stairs);
       group.add(stairs);
 
       // Clone full wall_doorway.glb scene (preserves door hinge local transform!) at bottom of the steps
@@ -987,6 +1032,7 @@ export async function buildDungeon(
           mesh.receiveShadow = true;
         }
       });
+      freezeStatic(lowerDoorway);
       group.add(lowerDoorway);
 
       // Sunken side walls lining the stairwell shaft so zero void shows beside the steps
@@ -995,6 +1041,7 @@ export async function buildDungeon(
         shaftWall.name = side < 0 ? "stair_shaft_wall_w" : "stair_shaft_wall_e";
         shaftWall.rotation.y = Math.PI / 2;
         shaftWall.position.set(stairTileW.x + side * (TILE / 2), -4.0, stairTileW.z);
+        freezeStatic(shaftWall);
         group.add(shaftWall);
       }
 
